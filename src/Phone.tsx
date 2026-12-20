@@ -1,5 +1,6 @@
-import {useEffect,useRef,useState} from 'react';import {sb} from './rt';import type {RealtimeChannel} from '@supabase/supabase-js';import {Mic,MicOff,LogOut} from 'lucide-react';
+import {useEffect,useRef,useState} from 'react';import {sb} from './rt';import type {RealtimeChannel} from '@supabase/supabase-js';import {useWakeLock} from './wake';import {Mic,MicOff,LogOut} from 'lucide-react';
 export default function Phone(){
+ useWakeLock(true);
  const q=new URLSearchParams(location.search);const [code,setCode]=useState(q.get('code')||'');const [name,setName]=useState(localStorage.getItem('ks-name')||'');
  const [st,setSt]=useState<'idle'|'connecting'|'live'|'error'>('idle');const [msg,setMsg]=useState('');const [muted,setMuted]=useState(false);const [lvl,setLvl]=useState(0);const [rec,setRec]=useState(false);
  const R=useRef<{ch?:RealtimeChannel;pc?:RTCPeerConnection;ms?:MediaStream;id?:string;ice?:RTCIceServer[];tm?:number}>({});
@@ -27,16 +28,16 @@ export default function Phone(){
  const leave=()=>{const r=R.current;if(r.ch)sb.removeChannel(r.ch);r.ch=undefined;clearInterval(r.tm);r.pc?.close();r.ms?.getTracks().forEach(t=>t.stop());sessionStorage.removeItem('ks-dev');setRec(false);setSt('idle')};
  const mute=()=>{const m=!muted;R.current.ms?.getAudioTracks().forEach(t=>t.enabled=!m);setMuted(m)};
  useEffect(()=>{const h=(e:BeforeUnloadEvent)=>{if(R.current.ch)e.preventDefault()};addEventListener('beforeunload',h);return()=>removeEventListener('beforeunload',h)},[]);
- return <div className="min-h-screen p-5 flex flex-col gap-4 max-w-md mx-auto">
+ return <div className="min-h-[100dvh] px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col gap-4 max-w-md mx-auto">
   <h1 className="text-xl font-bold text-fuchsia-400">Karaoke Studio · Mic</h1>
   {(st==='idle'||st==='error')?<>
-   <input className="p-3 rounded bg-zinc-800" placeholder="Room code" inputMode="numeric" value={code} onChange={e=>setCode(e.target.value)}/>
-   <input className="p-3 rounded bg-zinc-800" placeholder="Your name (optional)" value={name} onChange={e=>setName(e.target.value)}/>
+   <input className="p-4 text-base rounded bg-zinc-800" placeholder="Room code" inputMode="numeric" value={code} onChange={e=>setCode(e.target.value)}/>
+   <input className="p-4 text-base rounded bg-zinc-800" placeholder="Your name (optional)" value={name} onChange={e=>setName(e.target.value)}/>
    <button onClick={join} disabled={!code} className="p-4 rounded bg-fuchsia-600 font-semibold disabled:opacity-40">Allow mic &amp; join</button>
    <p className="text-xs text-zinc-400">Use headphones if the host plays monitoring through speakers near you.</p></>:<>
    <div className="text-sm">Room <b>{code}</b> · {st==='live'?<span className="text-emerald-400">● Connected — mic active</span>:<span className="text-amber-400">Connecting… (is the host page open?)</span>}</div>
-   <div className="h-3 bg-zinc-800 rounded overflow-hidden"><div className="h-full bg-emerald-500" style={{width:lvl*100+'%'}}/></div>
-   <button onClick={mute} className={'flex-1 min-h-48 rounded-2xl text-2xl font-bold flex flex-col items-center justify-center gap-3 '+(muted?'bg-red-700':'bg-emerald-700')}>
+   <div className="h-4 bg-zinc-800 rounded-full overflow-hidden"><div className="h-full bg-emerald-500" style={{width:lvl*100+'%'}}/></div>
+   <button onClick={mute} className={'flex-1 min-h-[40dvh] rounded-3xl text-2xl font-bold flex flex-col items-center justify-center gap-3 '+(muted?'bg-red-700':'bg-emerald-700')}>
     {muted?<MicOff size={64}/>:<Mic size={64}/>}{muted?'MUTED — tap to unmute':'LIVE — tap to mute'}</button>
    <button onClick={leave} className="p-3 rounded bg-zinc-800 flex gap-2 justify-center"><LogOut size={18}/>Disconnect</button></>}
   {rec&&<div className="bg-red-900 p-2 rounded text-sm">● The host is recording this session, including your voice.</div>}

@@ -1,2 +1,6 @@
 @import "tailwindcss";
+:root{color-scheme:dark}
+html,body{overscroll-behavior-y:none;-webkit-text-size-adjust:100%}
 body{background:#0b0b10;color:#e5e7eb;font-family:system-ui,sans-serif}
+button,select,input{touch-action:manipulation}
+@media (pointer:coarse){button,select{min-height:42px}input,select,textarea{font-size:16px}input[type=range]{height:34px}input[type=checkbox]{width:20px;height:20px;vertical-align:middle}}

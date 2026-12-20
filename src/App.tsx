@@ -1,6 +1,6 @@
 import {API} from './config';
 import {useCallback,useEffect,useRef,useState} from 'react';import {sb} from './rt';import Recordings from './Recordings';import type {User} from '@supabase/supabase-js';import type {RealtimeChannel} from '@supabase/supabase-js';import QRCode from 'qrcode';
-import {Mic,MicOff,Plus,Trash2,SkipForward,ArrowUp,ArrowDown,Search,Smartphone,ChevronDown,X,Headphones} from 'lucide-react';
+import {useWakeLock} from './wake';import {ListMusic,SlidersHorizontal,Circle,Mic,MicOff,Plus,Trash2,SkipForward,ArrowUp,ArrowDown,Search,Smartphone,ChevronDown,X,Headphones} from 'lucide-react';
 import {Mixer,DEF,PRESETS,FX,MAX_FB} from './audio';
 type Song={id:string;title:string;thumb:string;channel:string};
 type Dev={id:string;name:string;online:boolean;fx:FX;local?:boolean};
@@ -16,6 +16,7 @@ export default function App({user}:{user:User}){
  const [st,setSt]=useState<{current:Song|null;queue:Song[]}>({current:null,queue:[]});const [yt,setYt]=useState<any>();
  const [term,setTerm]=useState('');const [res,setRes]=useState<Song[]>([]);const [busy,setBusy]=useState(false);
  const [mic,setMic]=useState<MediaDeviceInfo[]>([]);const [micId,setMicId]=useState('');const [opt,setOpt]=useState({ec:true,ns:true,agc:false});
+ const [tab,setTab]=useState<'queue'|'search'|'mixer'|'rec'>('queue');const show=(t:string)=>tab===t?'':'hidden lg:block';useWakeLock(true);
  const [mm,setMm]=useState({v:1,mute:false,mon:true});const [open,setOpen]=useState<string|null>(null);const [showQr,setShowQr]=useState(false);
  const setFx=(id:string,p:Partial<FX>)=>{const d=devsR.current.find(x=>x.id===id);if(!d)return;const fx={...d.fx,...p};mixer().setFx(id,fx);setDevs(a=>a.map(x=>x.id===id?{...x,fx}:x))};
  // --- YouTube player
@@ -71,32 +72,32 @@ export default function App({user}:{user:User}){
  const kick=(id:string)=>{so.current?.send({type:'broadcast',event:'kick',payload:{to:id}});dropPc(id);setDevs(d=>d.filter(x=>x.id!==id))};
  const rename=(id:string,name:string)=>setDevs(d=>d.map(x=>x.id===id?{...x,name}:x));
  const online=devs.filter(d=>d.online&&!d.local).length;
- return <div className="max-w-7xl mx-auto p-4 space-y-4">
-  <header className="flex items-center justify-between"><h1 className="text-2xl font-bold text-fuchsia-400">🎤 Karaoke Studio</h1>
-   <div className="text-sm text-zinc-400 flex gap-3 items-center">Room <b className="text-white">{room?.code}</b><span>{online} phone{online!==1&&'s'}</span>
+ return <div className="max-w-7xl mx-auto p-3 sm:p-4 pb-28 lg:pb-4 space-y-3 sm:space-y-4">
+  <header className="flex flex-wrap items-center justify-between gap-2 pt-[env(safe-area-inset-top)]"><h1 className="text-2xl font-bold text-fuchsia-400">🎤 Karaoke Studio</h1>
+   <div className="text-sm text-zinc-400 flex flex-wrap gap-2 sm:gap-3 items-center">Room <b className="text-white">{room?.code}</b><span>{online} phone{online!==1&&'s'}</span>
     <button onClick={()=>sb.auth.signOut().then(()=>location.reload())} className="px-2 py-1.5 rounded bg-zinc-800 text-xs" title={user.email||""}>Sign out</button><button onClick={()=>setShowQr(!showQr)} className="px-3 py-1.5 rounded bg-fuchsia-600 text-white flex gap-1 items-center"><Smartphone size={16}/>Connect phone</button></div></header>
   {err&&<div className="bg-red-950 border border-red-800 p-2 rounded text-sm flex justify-between">{err}<button onClick={()=>setErr('')}><X size={16}/></button></div>}
   {showQr&&<div className="bg-zinc-900 p-4 rounded flex gap-4 items-center flex-wrap">{qr&&<img src={qr} className="rounded bg-white" width={160}/>}
    <div className="text-sm space-y-1"><div>Scan with each phone, or open <code className="text-fuchsia-300">{joinUrl}</code></div><div>Code: <b className="text-xl">{room?.code}</b> (expires in 12h)</div>
    <div className="text-zinc-400">Phones need HTTPS for mic access. Use headphones to avoid feedback when monitoring.</div></div></div>}
-  <div className="grid lg:grid-cols-3 gap-4">
-   <section className="lg:col-span-2 space-y-3">
-    <div className="aspect-video bg-black rounded overflow-hidden"><div id="yt"/></div>
-    <div className="text-sm text-zinc-400 flex justify-between"><span>Now playing: <b className="text-white">{st.current?.title??'—'}</b></span><button onClick={next} className="flex gap-1 items-center hover:text-white"><SkipForward size={16}/>Skip</button></div>
-    <div className="bg-zinc-900 rounded p-3 space-y-2">
+  <div className="grid lg:grid-cols-3 gap-3 sm:gap-4 items-start">
+   <div className="sticky top-0 z-30 -mx-3 px-3 sm:-mx-4 sm:px-4 lg:mx-0 lg:px-0 lg:static lg:col-span-2 space-y-2 bg-[#0b0b10] pt-[max(env(safe-area-inset-top),0.25rem)] pb-1 lg:p-0">
+    <div className="aspect-video w-full max-h-[32vh] lg:max-h-none mx-auto bg-black rounded overflow-hidden"><div id="yt"/></div>
+    <div className="text-sm text-zinc-300 flex justify-between gap-2 items-center"><span className="truncate">Now playing: <b className="text-white">{st.current?.title??'—'}</b></span><button onClick={next} className="flex gap-1 items-center px-3 py-1.5 rounded bg-zinc-800 shrink-0"><SkipForward size={16}/>Skip</button></div></div>
+   <section className={'bg-zinc-900 rounded p-3 space-y-2 lg:col-span-2 '+show('search')}>
      <form className="flex gap-2" onSubmit={e=>{e.preventDefault();search()}}><input className="flex-1 p-2 rounded bg-zinc-800" placeholder="Song title or artist" value={term} onChange={e=>setTerm(e.target.value)}/>
       <button className="px-3 rounded bg-zinc-700 flex items-center gap-1"><Search size={16}/>{busy?'…':'Search'}</button></form>
-     <div className="grid sm:grid-cols-2 gap-2 max-h-72 overflow-auto">{res.map(s=><div key={s.id} className="flex gap-2 bg-zinc-800 rounded p-1.5 items-center">
+     <div className="grid sm:grid-cols-2 gap-2 lg:max-h-72 lg:overflow-auto">{res.map(s=><div key={s.id} className="flex gap-2 bg-zinc-800 rounded p-1.5 items-center">
       <img src={s.thumb} className="w-20 rounded"/><div className="flex-1 min-w-0 text-xs"><div className="truncate" title={s.title} dangerouslySetInnerHTML={{__html:s.title}}/><div className="text-zinc-500">{s.channel}</div></div>
       <button onClick={()=>add(s)} title="Add to queue" className="p-1.5 rounded bg-fuchsia-600"><Plus size={16}/></button></div>)}
-      {!busy&&res.length===0&&<p className="text-xs text-zinc-500">Search results appear here.</p>}</div></div></section>
-   <section className="bg-zinc-900 rounded p-3 space-y-2 h-fit"><h2 className="font-semibold">Queue ({st.queue.length})</h2>
+      {!busy&&res.length===0&&<p className="text-xs text-zinc-500">Search results appear here.</p>}</div></section>
+   <section className={'bg-zinc-900 rounded p-3 space-y-2 lg:col-start-3 lg:row-start-1 lg:row-span-2 '+show('queue')}><h2 className="font-semibold">Queue ({st.queue.length})</h2>
     {st.queue.length===0&&<p className="text-sm text-zinc-500">Queue is empty — add a song.</p>}
     {st.queue.map((s,i)=><div key={s.id+i} className="flex gap-2 items-center text-xs bg-zinc-800 rounded p-1.5"><img src={s.thumb} className="w-14 rounded"/>
      <span className="flex-1 truncate" dangerouslySetInnerHTML={{__html:s.title}}/>
-     <button onClick={()=>move(i,-1)}><ArrowUp size={14}/></button><button onClick={()=>move(i,1)}><ArrowDown size={14}/></button>
-     <button onClick={()=>setSt(x=>({...x,queue:x.queue.filter((_,k)=>k!==i)}))}><Trash2 size={14}/></button></div>)}</section></div>
-  <section className="bg-zinc-900 rounded p-3 space-y-3"><div className="flex flex-wrap gap-3 items-center justify-between">
+     <button className="p-2 rounded bg-zinc-700" onClick={()=>move(i,-1)}><ArrowUp size={16}/></button><button className="p-2 rounded bg-zinc-700" onClick={()=>move(i,1)}><ArrowDown size={16}/></button>
+     <button className="p-2 rounded bg-zinc-700" onClick={()=>setSt(x=>({...x,queue:x.queue.filter((_,k)=>k!==i)}))}><Trash2 size={16}/></button></div>)}</section>
+  <section className={'bg-zinc-900 rounded p-3 space-y-3 lg:col-span-3 '+show('mixer')}><div className="flex flex-wrap gap-3 items-center justify-between">
    <h2 className="font-semibold flex gap-2 items-center"><Headphones size={18}/>Microphone mixer</h2>
    <div className="flex flex-wrap gap-3 items-end text-xs">
     <select className="bg-zinc-800 p-1.5 rounded" value={micId} onFocus={refreshMics} onChange={e=>{setMicId(e.target.value);if(devs.some(d=>d.local))startLocal(e.target.value)}}><option value="">Default mic</option>{mic.map(m=><option key={m.deviceId} value={m.deviceId}>{m.label||'Microphone'}</option>)}</select>
@@ -112,7 +113,7 @@ export default function App({user}:{user:User}){
      <span className="text-xs text-zinc-400">{d.online?'connected':'offline'}</span>{!d.local&&<button onClick={()=>kick(d.id)} title="Disconnect"><X size={16}/></button>}</div>
     <Meter get={()=>mixer().level(d.id)}/>
     <S l="Input volume" v={d.fx.vol} max={2} on={v=>setFx(d.id,{vol:v})}/><S l="Monitor volume" v={d.fx.mon} max={1.5} on={v=>setFx(d.id,{mon:v})}/>
-    <div className="flex gap-2"><button onClick={()=>setFx(d.id,{mute:!d.fx.mute})} className={'flex-1 py-1.5 rounded flex justify-center gap-1 text-sm '+(d.fx.mute?'bg-red-700':'bg-zinc-700')}>{d.fx.mute?<MicOff size={16}/>:<Mic size={16}/>}{d.fx.mute?'Muted':'Mute'}</button>
+    <div className="flex gap-2"><button onClick={()=>setFx(d.id,{mute:!d.fx.mute})} className={'flex-1 py-2.5 rounded flex justify-center gap-1 text-sm '+(d.fx.mute?'bg-red-700':'bg-zinc-700')}>{d.fx.mute?<MicOff size={16}/>:<Mic size={16}/>}{d.fx.mute?'Muted':'Mute'}</button>
      <select className="bg-zinc-700 rounded text-sm px-1" value="" onChange={e=>e.target.value&&setFx(d.id,{...DEF,vol:d.fx.vol,mon:d.fx.mon,mute:d.fx.mute,...PRESETS[e.target.value]})}><option value="">Preset…</option>{Object.keys(PRESETS).map(p=><option key={p}>{p}</option>)}</select>
      <button onClick={()=>setOpen(open===d.id?null:d.id)}><ChevronDown size={18}/></button></div>
     {open===d.id&&<div className="grid grid-cols-2 gap-2 pt-1 border-t border-zinc-700">
@@ -121,4 +122,6 @@ export default function App({user}:{user:User}){
      <label className="col-span-2 text-xs"><input type="checkbox" checked={d.fx.revOn} onChange={e=>setFx(d.id,{revOn:e.target.checked})}/> Reverb</label>
      <S l="Reverb wet" v={d.fx.revWet} on={v=>setFx(d.id,{revWet:v})}/><S l={`Decay ${d.fx.revDecay}s`} v={d.fx.revDecay} min={.3} max={5} step={.1} on={v=>setFx(d.id,{revDecay:v})}/>
      <S l="Bass" v={d.fx.bass} min={-12} max={12} step={1} on={v=>setFx(d.id,{bass:v})}/><S l="Mid" v={d.fx.mid} min={-12} max={12} step={1} on={v=>setFx(d.id,{mid:v})}/><S l="Treble" v={d.fx.treble} min={-12} max={12} step={1} on={v=>setFx(d.id,{treble:v})}/></div>}</div>)}</div></section>
-  <Recordings mixer={mixer} uid={user.id} onRec={announceRec} onErr={setErr}/></div>}
+  <div className={'lg:col-span-3 '+show('rec')}><Recordings mixer={mixer} uid={user.id} onRec={announceRec} onErr={setErr}/></div></div>
+  <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-zinc-900/95 border-t border-zinc-800 grid grid-cols-4 pb-[env(safe-area-inset-bottom)]">
+   {([['queue','Queue',ListMusic],['search','Songs',Search],['mixer','Mixer',SlidersHorizontal],['rec','Record',Circle]] as const).map(([k,l,I])=><button key={k} onClick={()=>setTab(k)} className={'py-2 flex flex-col items-center gap-0.5 text-xs '+(tab===k?'text-fuchsia-400':'text-zinc-400')}><I size={20}/>{l}</button>)}</nav></div>}
