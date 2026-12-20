@@ -1,4 +1,4 @@
-import type {VercelRequest,VercelResponse} from '@vercel/node';import {db,rnd} from './_lib';
+import type {VercelRequest,VercelResponse} from '@vercel/node';import {db,rnd} from './_lib.js';
 export default async function h(q:VercelRequest,s:VercelResponse){if(q.method!=='POST')return s.status(405).end();
  const {code,name,deviceId}=q.body||{},d=db();
  const {data:r}=await d.from('rooms').select('id,channel,expires_at').eq('code',String(code)).maybeSingle();

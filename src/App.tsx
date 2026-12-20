@@ -80,7 +80,7 @@ export default function App(){
     <div className="aspect-video bg-black rounded overflow-hidden"><div id="yt"/></div>
     <div className="text-sm text-zinc-400 flex justify-between"><span>Now playing: <b className="text-white">{st.current?.title??'—'}</b></span><button onClick={next} className="flex gap-1 items-center hover:text-white"><SkipForward size={16}/>Skip</button></div>
     <div className="bg-zinc-900 rounded p-3 space-y-2">
-     {provs.length===0?<p className="text-sm text-amber-400">No approved channels available: {problem||'check APPROVED_CHANNELS'}.</p>:<>
+     {provs.length===0?<p className="text-sm text-amber-400">No approved channels available: {problem||'the /api/channels request failed — open it in a browser tab to see the error'}.</p>:<>
      <div className="flex gap-2">{provs.map(p=><button key={p} onClick={()=>setProv(p)} className={'px-3 py-1 rounded text-sm '+(p===prov?'bg-fuchsia-600':'bg-zinc-800')}>{p}</button>)}</div>
      <form className="flex gap-2" onSubmit={e=>{e.preventDefault();search()}}><input className="flex-1 p-2 rounded bg-zinc-800" placeholder="Song title or artist" value={term} onChange={e=>setTerm(e.target.value)}/>
       <button className="px-3 rounded bg-zinc-700 flex items-center gap-1"><Search size={16}/>{busy?'…':'Search'}</button></form></>}
