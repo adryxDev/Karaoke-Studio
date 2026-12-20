@@ -14,7 +14,7 @@ export default function App(){
  const [room,setRoom]=useState<{roomId:string;code:string;token:string;channel:string}>();const [qr,setQr]=useState('');const [err,setErr]=useState('');
  const [devs,setDevs]=useState<Dev[]>([]);const devsR=useRef<Dev[]>([]);devsR.current=devs;
  const [st,setSt]=useState<{current:Song|null;queue:Song[]}>({current:null,queue:[]});const [yt,setYt]=useState<any>();
- const [provs,setProvs]=useState<string[]>([]);const [prov,setProv]=useState('');const [problem,setProblem]=useState('');const [term,setTerm]=useState('');const [res,setRes]=useState<Song[]>([]);const [busy,setBusy]=useState(false);
+ const [term,setTerm]=useState('');const [res,setRes]=useState<Song[]>([]);const [busy,setBusy]=useState(false);
  const [mic,setMic]=useState<MediaDeviceInfo[]>([]);const [micId,setMicId]=useState('');const [opt,setOpt]=useState({ec:true,ns:true,agc:false});
  const [mm,setMm]=useState({v:1,mute:false,mon:true});const [open,setOpen]=useState<string|null>(null);const [showQr,setShowQr]=useState(false);
  const setFx=(id:string,p:Partial<FX>)=>{const d=devsR.current.find(x=>x.id===id);if(!d)return;const fx={...d.fx,...p};mixer().setFx(id,fx);setDevs(a=>a.map(x=>x.id===id?{...x,fx}:x))};
@@ -28,8 +28,8 @@ export default function App(){
  const add=(s:Song)=>setSt(x=>x.current?{...x,queue:[...x.queue,s]}:{current:s,queue:x.queue});
  const move=(i:number,d:number)=>setSt(x=>{const q=[...x.queue],j=i+d;if(j<0||j>=q.length)return x;[q[i],q[j]]=[q[j],q[i]];return{...x,queue:q}});
  // --- search
- useEffect(()=>{fetch(API+'/api/channels').then(async r=>{setProblem(r.headers.get('x-problem')||'');const c=await r.json();setProvs(c);setProv(c[0]||'')}).catch(()=>setErr('Server unreachable'))},[]);
- const search=async()=>{if(!term.trim())return;setBusy(true);setErr('');try{const r=await fetch(API+'/api/search?'+new URLSearchParams({q:term,channel:prov})),j=await r.json();if(!r.ok)throw new Error(j.error);setRes(j)}catch(e:any){setErr(e.message)}setBusy(false)};
+
+ const search=async()=>{if(!term.trim())return;setBusy(true);setErr('');try{const r=await fetch(API+'/api/search?'+new URLSearchParams({q:term})),j=await r.json();if(!r.ok)throw new Error(j.error);setRes(j)}catch(e:any){setErr(e.message)}setBusy(false)};
  // --- room + signaling
  const dropPc=(id:string)=>{pcs.current.get(id)?.close();pcs.current.delete(id);mixer().remove(id)};
  useEffect(()=>{let ch:RealtimeChannel|undefined;(async()=>{
@@ -80,10 +80,8 @@ export default function App(){
     <div className="aspect-video bg-black rounded overflow-hidden"><div id="yt"/></div>
     <div className="text-sm text-zinc-400 flex justify-between"><span>Now playing: <b className="text-white">{st.current?.title??'—'}</b></span><button onClick={next} className="flex gap-1 items-center hover:text-white"><SkipForward size={16}/>Skip</button></div>
     <div className="bg-zinc-900 rounded p-3 space-y-2">
-     {provs.length===0?<p className="text-sm text-amber-400">No approved channels available: {problem||'the /api/channels request failed — open it in a browser tab to see the error'}.</p>:<>
-     <div className="flex gap-2">{provs.map(p=><button key={p} onClick={()=>setProv(p)} className={'px-3 py-1 rounded text-sm '+(p===prov?'bg-fuchsia-600':'bg-zinc-800')}>{p}</button>)}</div>
      <form className="flex gap-2" onSubmit={e=>{e.preventDefault();search()}}><input className="flex-1 p-2 rounded bg-zinc-800" placeholder="Song title or artist" value={term} onChange={e=>setTerm(e.target.value)}/>
-      <button className="px-3 rounded bg-zinc-700 flex items-center gap-1"><Search size={16}/>{busy?'…':'Search'}</button></form></>}
+      <button className="px-3 rounded bg-zinc-700 flex items-center gap-1"><Search size={16}/>{busy?'…':'Search'}</button></form>
      <div className="grid sm:grid-cols-2 gap-2 max-h-72 overflow-auto">{res.map(s=><div key={s.id} className="flex gap-2 bg-zinc-800 rounded p-1.5 items-center">
       <img src={s.thumb} className="w-20 rounded"/><div className="flex-1 min-w-0 text-xs"><div className="truncate" title={s.title} dangerouslySetInnerHTML={{__html:s.title}}/><div className="text-zinc-500">{s.channel}</div></div>
       <button onClick={()=>add(s)} title="Add to queue" className="p-1.5 rounded bg-fuchsia-600"><Plus size={16}/></button></div>)}
