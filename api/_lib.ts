@@ -2,7 +2,7 @@ import {createClient} from '@supabase/supabase-js';import crypto from 'crypto';
 export const db=()=>createClient(process.env.SUPABASE_URL!,process.env.SUPABASE_SERVICE_ROLE_KEY!,{auth:{persistSession:false}});
 export const rnd=(n:number)=>crypto.randomBytes(n).toString('hex');
 // Approved karaoke channels (hard-coded, verified IDs). Tab names are fetched from YouTube itself so they can never be mislabeled.
-export const APPROVED_IDS=['UCaPwSXblS8F0owlKHGc6huw','UCNvF5HUXsH185FwSX16eG6g'];
+export const APPROVED_IDS=['UCaPwSXblS8F0owlKHGc6huw','UCNvF5HUXsH185FwSX16eG6g', 'UCwTRjvjVge51X-ILJ4i22ew', 'UC2UxL68LMeVwZLas7jVSZJQ];
 let cached:{name:string;id:string}[]|null=null;
 export const channels=async():Promise<{name:string;id:string}[]>=>{
  if(cached)return cached;const fallback=APPROVED_IDS.map((id,i)=>({id,name:'Channel '+(i+1)}));
