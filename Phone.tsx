@@ -64,7 +64,7 @@ export default function Phone(){
   }catch(e:any){setSt('error');setMsg(e.name==='NotAllowedError'?'Microphone permission denied. Allow it in browser settings and retry.':e.name==='NotFoundError'?'No microphone found.':e.message)}};
  const leave=()=>{const r=R.current;if(r.ch)sb.removeChannel(r.ch);r.ch=undefined;clearInterval(r.tm);r.dc?.close();r.dc=undefined;r.pc?.close();r.pc=undefined;r.src?.disconnect();r.src=undefined;r.node?.disconnect();r.node=undefined;r.ms?.getTracks().forEach(t=>t.stop());r.ms=undefined;r.ac?.close().catch(()=>{});r.ac=undefined;r.an=undefined;sessionStorage.removeItem('ks-dev');setRec(false);setSt('idle')};
  const mute=()=>{const m=!muted;R.current.ms?.getAudioTracks().forEach(t=>t.enabled=!m);setMuted(m)};
- useEffect(()=>{const h=(e:BeforeUnloadEvent)=>{if(R.current.ch)e.preventDefault()};addEventListener('beforeunload',h);return()=>removeEventListener('beforeunload',h)},[]);
+ useEffect(()=>{const h=(e:BeforeUnloadEvent)=>{if(R.current.ch)e.preventDefault()};addEventListener('beforeunload',h);navigator.mediaDevices?.addEventListener?.('devicechange',refreshMics);return()=>{removeEventListener('beforeunload',h);navigator.mediaDevices?.removeEventListener?.('devicechange',refreshMics)}},[]);
  return <div className="min-h-[100dvh] px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col gap-4 max-w-md mx-auto">
   <div className="flex items-center justify-between gap-2"><h1 className="text-xl font-bold text-fuchsia-400">Karaoke Studio · Mic</h1>
    {code&&<button onClick={()=>setShowQr(!showQr)} className="px-3 py-2 rounded bg-fuchsia-600 text-sm flex gap-1 items-center"><QrCode size={16}/>{showQr?'Hide QR':'Show QR'}</button>}</div>
@@ -80,10 +80,10 @@ export default function Phone(){
    <p className="text-xs text-zinc-400">Use headphones if the host plays monitoring through speakers near you.</p></>:<>
    <div className="text-sm">Room <b>{code}</b> · {st==='live'?<span className="text-emerald-400">● Connected — mic active</span>:<span className="text-amber-400">Connecting… (is the host page open?)</span>}</div>
    <div className="h-4 bg-zinc-800 rounded-full overflow-hidden"><div className="h-full bg-emerald-500" style={{width:lvl*100+'%'}}/></div>
-   {mics.length>1&&<select className="p-2 text-xs rounded bg-zinc-800" value={micId} onFocus={refreshMics} onChange={e=>applyMic(raw,e.target.value)}><option value="">Default mic</option>{mics.map(m=><option key={m.deviceId} value={m.deviceId}>{m.label||'Microphone'}</option>)}</select>}
    <label className="text-xs text-zinc-300 flex items-center gap-2"><input type="checkbox" checked={raw} onChange={e=>applyMic(e.target.checked,micId)}/>Raw main mic (prevents top/call mic switching)</label>
    <button onClick={mute} className={'flex-1 min-h-[40dvh] rounded-3xl text-2xl font-bold flex flex-col items-center justify-center gap-3 '+(muted?'bg-red-700':'bg-emerald-700')}>
     {muted?<MicOff size={64}/>:<Mic size={64}/>}{muted?'MUTED — tap to unmute':'LIVE — tap to mute'}</button>
+   <select aria-label="Microphone" className="p-3 text-sm rounded bg-zinc-800" value={micId} onFocus={refreshMics} onClick={refreshMics} onChange={e=>applyMic(raw,e.target.value)}><option value="">Default mic</option>{mics.map((m,i)=><option key={m.deviceId} value={m.deviceId}>{m.label||`Microphone ${i+1}`}</option>)}</select>
    <button onClick={leave} className="p-3 rounded bg-zinc-800 flex gap-2 justify-center"><LogOut size={18}/>Disconnect</button></>}
   {rec&&<div className="bg-red-900 p-2 rounded text-sm">● The host is recording this session, including your voice.</div>}
   {msg&&<p className="text-amber-400 text-sm">{msg}</p>}</div>}
