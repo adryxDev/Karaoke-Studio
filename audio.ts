@@ -1,0 +1,50 @@
+export type FX={vol:number;mon:number;mute:boolean;echoOn:boolean;delay:number;fb:number;echoWet:number;revOn:boolean;revWet:number;revDecay:number;bass:number;mid:number;treble:number};
+export const DEF:FX={vol:1,mon:1,mute:false,echoOn:false,delay:350,fb:.35,echoWet:.4,revOn:false,revWet:.3,revDecay:2,bass:0,mid:0,treble:0};
+export const PRESETS:Record<string,Partial<FX>>={
+'Clean Voice':{echoOn:false,revOn:false,bass:0,mid:0,treble:0},
+'Light Echo':{echoOn:true,revOn:false,delay:250,fb:.15,echoWet:.25},
+'Karaoke Echo':{echoOn:true,revOn:true,delay:380,fb:.4,echoWet:.4,revWet:.2,revDecay:1.5},
+'Deep Echo':{echoOn:true,delay:650,fb:.6,echoWet:.5},
+'Slapback Echo':{echoOn:true,delay:110,fb:.05,echoWet:.45},
+'Concert Reverb':{echoOn:false,revOn:true,revWet:.5,revDecay:3.5},
+'Studio Voice':{echoOn:true,revOn:true,delay:200,fb:.2,echoWet:.2,revWet:.25,revDecay:1.8,bass:2,treble:2},
+'Warm Voice':{echoOn:false,revOn:true,revWet:.2,revDecay:1.5,bass:4,mid:1,treble:-2}};
+export const MAX_FB=.85; // hard clamp keeps the delay loop stable
+const irCache=new Map<string,AudioBuffer>();
+function impulse(ctx:AudioContext,sec:number){const k=sec.toFixed(1);let b=irCache.get(k);if(b)return b;
+ const n=Math.floor(ctx.sampleRate*sec);b=ctx.createBuffer(2,n,ctx.sampleRate);
+ for(let c=0;c<2;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,3)}irCache.set(k,b);return b}
+class Channel{
+ src;inG;lo;mid;hi;dry;dl;fbG;eWet;conv;rWet;out;an;buf:Float32Array<ArrayBuffer>;el:HTMLAudioElement|null=null;decay=0;
+ constructor(public ctx:AudioContext,dest:AudioNode,public stream:MediaStream,remote:boolean){
+  // Chromium only delivers remote WebRTC audio into Web Audio if the stream is also attached to a (muted) media element.
+  if(remote){this.el=new Audio();this.el.srcObject=stream;this.el.muted=true;this.el.play().catch(()=>{})}
+  const c=ctx;this.src=c.createMediaStreamSource(stream);this.inG=c.createGain();
+  this.lo=c.createBiquadFilter();this.lo.type='lowshelf';this.lo.frequency.value=200;
+  this.mid=c.createBiquadFilter();this.mid.type='peaking';this.mid.frequency.value=1500;this.mid.Q.value=.8;
+  this.hi=c.createBiquadFilter();this.hi.type='highshelf';this.hi.frequency.value=4000;
+  this.dry=c.createGain();this.dl=c.createDelay(2);this.fbG=c.createGain();this.eWet=c.createGain();this.eWet.gain.value=0;this.fbG.gain.value=0;
+  this.conv=c.createConvolver();this.rWet=c.createGain();this.rWet.gain.value=0;this.out=c.createGain();this.an=c.createAnalyser();this.an.fftSize=512;this.buf=new Float32Array(new ArrayBuffer(2048));
+  this.src.connect(this.inG).connect(this.lo).connect(this.mid).connect(this.hi);
+  this.hi.connect(this.dry).connect(this.out);
+  this.hi.connect(this.dl);this.dl.connect(this.fbG).connect(this.dl);this.dl.connect(this.eWet).connect(this.out);
+  this.hi.connect(this.conv);this.conv.connect(this.rWet).connect(this.out);
+  this.out.connect(this.an);this.out.connect(dest)}
+ apply(f:FX){const t=this.ctx.currentTime,s=(p:AudioParam,v:number)=>p.setTargetAtTime(v,t,.02);
+  s(this.inG.gain,f.vol);s(this.out.gain,f.mute?0:f.mon);s(this.lo.gain,f.bass);s(this.mid.gain,f.mid);s(this.hi.gain,f.treble);
+  s(this.dl.delayTime,f.delay/1000);s(this.fbG.gain,f.echoOn?Math.min(f.fb,MAX_FB):0);s(this.eWet.gain,f.echoOn?f.echoWet:0);s(this.rWet.gain,f.revOn?f.revWet:0);
+  if(f.revOn&&this.decay!==f.revDecay){this.decay=f.revDecay;this.conv.buffer=impulse(this.ctx,f.revDecay)}}
+ level(){this.an.getFloatTimeDomainData(this.buf);let s=0;for(const x of this.buf)s+=x*x;return Math.min(1,Math.sqrt(s/this.buf.length)*4)}
+ destroy(){try{this.src.disconnect();this.out.disconnect();this.dl.disconnect();this.fbG.disconnect();this.conv.disconnect()}catch{}
+  if(this.el){this.el.srcObject=null}this.stream.getTracks().forEach(t=>t.stop())}}
+export class Mixer{
+ ctx=new AudioContext({latencyHint:0});master=this.ctx.createGain();monitor=this.ctx.createGain();ch=new Map<string,Channel>();mAn=this.ctx.createAnalyser();bus=this.ctx.createGain();rec=this.ctx.createMediaStreamDestination();
+ constructor(){this.bus.connect(this.master);this.bus.connect(this.rec);this.master.connect(this.monitor).connect(this.ctx.destination);this.master.connect(this.mAn)}
+ resume(){if(this.ctx.state!=='running')return this.ctx.resume()}
+ add(id:string,s:MediaStream,fx:FX,remote:boolean){this.remove(id);const c=new Channel(this.ctx,this.bus,s,remote);c.apply(fx);this.ch.set(id,c)}
+ remove(id:string){this.ch.get(id)?.destroy();this.ch.delete(id)}
+ setFx(id:string,f:FX){try{this.ch.get(id)?.apply(f)}catch(e){console.warn('effect failed, bypassing',e)}}
+ level(id:string){return this.ch.get(id)?.level()??0}
+ setMaster(v:number,mute:boolean){this.master.gain.setTargetAtTime(mute?0:v,this.ctx.currentTime,.02)}
+ setMonitoring(on:boolean){this.monitor.gain.setTargetAtTime(on?1:0,this.ctx.currentTime,.02)}
+ async setOutput(id:string){const c=this.ctx as any;if(!c.setSinkId)throw new Error('Output selection unsupported in this browser');await c.setSinkId(id)}}
