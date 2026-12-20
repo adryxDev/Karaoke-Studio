@@ -1,8 +1,11 @@
-import {useEffect,useRef,useState} from 'react';import {sb} from './rt';import type {RealtimeChannel} from '@supabase/supabase-js';import {useWakeLock} from './wake';import {Mic,MicOff,LogOut} from 'lucide-react';
+import {useEffect,useRef,useState} from 'react';import {sb} from './rt';import type {RealtimeChannel} from '@supabase/supabase-js';import {useWakeLock} from './wake';import QRCode from 'qrcode';import {QrCode,Share2,Mic,MicOff,LogOut} from 'lucide-react';
 export default function Phone(){
  useWakeLock(true);
  const q=new URLSearchParams(location.search);const [code,setCode]=useState(q.get('code')||'');const [name,setName]=useState(localStorage.getItem('ks-name')||'');
- const [st,setSt]=useState<'idle'|'connecting'|'live'|'error'>('idle');const [msg,setMsg]=useState('');const [muted,setMuted]=useState(false);const [lvl,setLvl]=useState(0);const [rec,setRec]=useState(false);
+ const [st,setSt]=useState<'idle'|'connecting'|'live'|'error'>('idle');const [msg,setMsg]=useState('');const [muted,setMuted]=useState(false);const [lvl,setLvl]=useState(0);const [rec,setRec]=useState(false);const [showQr,setShowQr]=useState(false);const [qr,setQr]=useState('');const [copied,setCopied]=useState(false);
+ const joinUrl=`${location.origin}/phone?code=${code}`;
+ useEffect(()=>{if(showQr&&code)QRCode.toDataURL(joinUrl,{width:320,margin:2}).then(setQr)},[showQr,joinUrl]);
+ const share=async()=>{try{if(navigator.share)await navigator.share({title:'Join my karaoke room',url:joinUrl});else{await navigator.clipboard.writeText(joinUrl);setCopied(true);setTimeout(()=>setCopied(false),2000)}}catch{}};
  const R=useRef<{ch?:RealtimeChannel;pc?:RTCPeerConnection;ms?:MediaStream;id?:string;ice?:RTCIceServer[];tm?:number}>({});
  const negotiate=async()=>{const r=R.current;r.pc?.close();const pc=new RTCPeerConnection({iceServers:r.ice});r.pc=pc;
   const send=(data:any)=>r.ch!.send({type:'broadcast',event:'signal',payload:{from:r.id,to:'host',data}});
@@ -29,7 +32,12 @@ export default function Phone(){
  const mute=()=>{const m=!muted;R.current.ms?.getAudioTracks().forEach(t=>t.enabled=!m);setMuted(m)};
  useEffect(()=>{const h=(e:BeforeUnloadEvent)=>{if(R.current.ch)e.preventDefault()};addEventListener('beforeunload',h);return()=>removeEventListener('beforeunload',h)},[]);
  return <div className="min-h-[100dvh] px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col gap-4 max-w-md mx-auto">
-  <h1 className="text-xl font-bold text-fuchsia-400">Karaoke Studio · Mic</h1>
+  <div className="flex items-center justify-between gap-2"><h1 className="text-xl font-bold text-fuchsia-400">Karaoke Studio · Mic</h1>
+   {code&&<button onClick={()=>setShowQr(!showQr)} className="px-3 py-2 rounded bg-fuchsia-600 text-sm flex gap-1 items-center"><QrCode size={16}/>{showQr?'Hide QR':'Show QR'}</button>}</div>
+  {showQr&&code&&<div className="bg-zinc-900 rounded p-4 flex flex-col items-center gap-3">
+   {qr&&<img src={qr} alt="QR code to join this room" className="rounded bg-white w-56 h-56"/>}
+   <div className="text-sm text-center">Friends can scan this to join room <b>{code}</b></div>
+   <button onClick={share} className="px-3 py-2 rounded bg-zinc-700 text-sm flex gap-1 items-center"><Share2 size={16}/>{copied?'Link copied':'Share link'}</button></div>}
   {(st==='idle'||st==='error')?<>
    <input className="p-4 text-base rounded bg-zinc-800" placeholder="Room code" inputMode="numeric" value={code} onChange={e=>setCode(e.target.value)}/>
    <input className="p-4 text-base rounded bg-zinc-800" placeholder="Your name (optional)" value={name} onChange={e=>setName(e.target.value)}/>
