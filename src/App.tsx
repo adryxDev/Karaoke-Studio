@@ -16,9 +16,12 @@ export default function App({user}:{user:User}){
  const [st,setSt]=useState<{current:Song|null;queue:Song[]}>({current:null,queue:[]});const [yt,setYt]=useState<any>();
  const [term,setTerm]=useState('');const [res,setRes]=useState<Song[]>([]);const [busy,setBusy]=useState(false);
  const [mic,setMic]=useState<MediaDeviceInfo[]>([]);const [micId,setMicId]=useState('');const [opt,setOpt]=useState({ec:true,ns:true,agc:false});
+ const [preset,setPreset]=useState(()=>localStorage.getItem('ks-preset')||'Clean Voice');const presetR=useRef(preset);presetR.current=preset;
+ const presetFx=():FX=>({...DEF,...(PRESETS[presetR.current]||{})});
  const [tab,setTab]=useState<'queue'|'search'|'mixer'|'rec'>('queue');const show=(t:string)=>tab===t?'':'hidden lg:block';useWakeLock(true);
  const [mm,setMm]=useState({v:1,mute:false,mon:true});const [open,setOpen]=useState<string|null>(null);const [showQr,setShowQr]=useState(false);
  const setFx=(id:string,p:Partial<FX>)=>{const d=devsR.current.find(x=>x.id===id);if(!d)return;const fx={...d.fx,...p};mixer().setFx(id,fx);setDevs(a=>a.map(x=>x.id===id?{...x,fx}:x))};
+ const applyPreset=(name:string)=>{setPreset(name);presetR.current=name;localStorage.setItem('ks-preset',name);devsR.current.forEach(d=>setFx(d.id,{...DEF,vol:d.fx.vol,mon:d.fx.mon,mute:d.fx.mute,...PRESETS[name]}))};
  // --- YouTube player
  useEffect(()=>{const w=window as any;const init=()=>setYt(new w.YT.Player('yt',{width:'100%',height:'100%',playerVars:{rel:0,playsinline:1},events:{
    onStateChange:(e:any)=>{if(e.data===0)next()},onError:()=>{setErr('That video is unavailable or can’t be embedded — skipping.');next()}}}));
@@ -47,12 +50,12 @@ export default function App({user}:{user:User}){
   const send=(to:string,data:any)=>ch!.send({type:'broadcast',event:'signal',payload:{from:'host',to,data}});const pend=new Map<string,any[]>();
   ch=sb.channel('room:'+r.channel,{config:{presence:{key:'host'}}});so.current=ch;
   ch.on('presence',{event:'join'},({key,newPresences}:any)=>{if(key==='host')return;const name=newPresences[0]?.name||'Guest';if(recOn.current)setTimeout(()=>announceRec(true),800);
-    setDevs(d=>d.some(x=>x.id===key)?d.map(x=>x.id===key?{...x,online:true}:x):[...d,{id:key,name,online:true,fx:{...DEF}}])})
+    setDevs(d=>d.some(x=>x.id===key)?d.map(x=>x.id===key?{...x,online:true}:x):[...d,{id:key,name,online:true,fx:presetFx()}])})
   .on('presence',{event:'leave'},({key}:any)=>{if(key==='host')return;dropPc(key);setDevs(d=>d.map(x=>x.id===key?{...x,online:false}:x))})
   .on('broadcast',{event:'signal'},async({payload}:any)=>{const {from,to,data}=payload;if(to!=='host')return;let pc=pcs.current.get(from);
     if(data.sdp){pc?.close();pc=new RTCPeerConnection({iceServers:ice.current});pcs.current.set(from,pc);const p=pc;
      p.onicecandidate=e=>e.candidate&&send(from,{ice:e.candidate});
-     p.ontrack=e=>{const d=devsR.current.find(x=>x.id===from);mixer().add(from,new MediaStream([e.track]),d?.fx??DEF,true)};
+     p.ontrack=e=>{const d=devsR.current.find(x=>x.id===from);mixer().add(from,new MediaStream([e.track]),d?.fx??presetFx(),true)};
      p.onconnectionstatechange=()=>{if(p.connectionState==='failed')setErr('A phone’s connection failed; it will retry when it reconnects.')};
      await p.setRemoteDescription(data.sdp);for(const c of pend.get(from)||[])p.addIceCandidate(c).catch(()=>{});pend.delete(from);
      const an=await p.createAnswer();await p.setLocalDescription(an);send(from,{sdp:p.localDescription})}
@@ -64,7 +67,7 @@ export default function App({user}:{user:User}){
  // --- local mic
  const refreshMics=async()=>setMic((await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput'));
  const startLocal=async(id=micId)=>{try{mixer().resume();const ms=await navigator.mediaDevices.getUserMedia({audio:{deviceId:id?{exact:id}:undefined,echoCancellation:opt.ec,noiseSuppression:opt.ns,autoGainControl:opt.agc}});
-  const fx=devsR.current.find(x=>x.id==='local')?.fx??DEF;mixer().add('local',ms,fx,false);setDevs(d=>d.some(x=>x.id==='local')?d:[{id:'local',name:'Computer Mic',online:true,fx:{...DEF},local:true},...d]);refreshMics()}
+  const fx=devsR.current.find(x=>x.id==='local')?.fx??presetFx();mixer().add('local',ms,fx,false);setDevs(d=>d.some(x=>x.id==='local')?d:[{id:'local',name:'Computer Mic',online:true,fx:presetFx(),local:true},...d]);refreshMics()}
   catch(e:any){setErr(e.name==='NotAllowedError'?'Microphone permission denied.':e.name==='NotFoundError'?'No microphone detected.':e.message)}};
  const stopLocal=()=>{mixer().remove('local');setDevs(d=>d.filter(x=>x.id!=='local'))};
  useEffect(()=>{const f=()=>mx.current?.resume();addEventListener('click',f);return()=>removeEventListener('click',f)},[]);
@@ -101,6 +104,7 @@ export default function App({user}:{user:User}){
    <h2 className="font-semibold flex gap-2 items-center"><Headphones size={18}/>Microphone mixer</h2>
    <div className="flex flex-wrap gap-3 items-end text-xs">
     <select className="bg-zinc-800 p-1.5 rounded" value={micId} onFocus={refreshMics} onChange={e=>{setMicId(e.target.value);if(devs.some(d=>d.local))startLocal(e.target.value)}}><option value="">Default mic</option>{mic.map(m=><option key={m.deviceId} value={m.deviceId}>{m.label||'Microphone'}</option>)}</select>
+    <select className="bg-zinc-800 p-1.5 rounded" value={preset} onChange={e=>applyPreset(e.target.value)} title="Voice preset for all microphones">{Object.keys(PRESETS).map(p=><option key={p}>{p}</option>)}</select>
     {(['ec','ns','agc'] as const).map(k=><label key={k}><input type="checkbox" checked={opt[k]} onChange={e=>setOpt({...opt,[k]:e.target.checked})}/> {{ec:'Echo cancel',ns:'Noise supp.',agc:'Auto gain'}[k]}</label>)}
     {devs.some(d=>d.local)?<button onClick={stopLocal} className="px-2 py-1.5 rounded bg-zinc-700">Stop local mic</button>:<button onClick={()=>startLocal()} className="px-2 py-1.5 rounded bg-fuchsia-600">Start local mic</button>}</div></div>
    <div className="flex flex-wrap gap-4 items-center bg-zinc-800 rounded p-2 text-xs"><div className="w-48"><S l="Master volume" v={mm.v} max={1.5} on={v=>setMm({...mm,v})}/></div>
@@ -114,7 +118,6 @@ export default function App({user}:{user:User}){
     <Meter get={()=>mixer().level(d.id)}/>
     <S l="Input volume" v={d.fx.vol} max={2} on={v=>setFx(d.id,{vol:v})}/><S l="Monitor volume" v={d.fx.mon} max={1.5} on={v=>setFx(d.id,{mon:v})}/>
     <div className="flex gap-2"><button onClick={()=>setFx(d.id,{mute:!d.fx.mute})} className={'flex-1 py-2.5 rounded flex justify-center gap-1 text-sm '+(d.fx.mute?'bg-red-700':'bg-zinc-700')}>{d.fx.mute?<MicOff size={16}/>:<Mic size={16}/>}{d.fx.mute?'Muted':'Mute'}</button>
-     <select className="bg-zinc-700 rounded text-sm px-1" value="" onChange={e=>e.target.value&&setFx(d.id,{...DEF,vol:d.fx.vol,mon:d.fx.mon,mute:d.fx.mute,...PRESETS[e.target.value]})}><option value="">Preset…</option>{Object.keys(PRESETS).map(p=><option key={p}>{p}</option>)}</select>
      <button onClick={()=>setOpen(open===d.id?null:d.id)}><ChevronDown size={18}/></button></div>
     {open===d.id&&<div className="grid grid-cols-2 gap-2 pt-1 border-t border-zinc-700">
      <label className="col-span-2 text-xs"><input type="checkbox" checked={d.fx.echoOn} onChange={e=>setFx(d.id,{echoOn:e.target.checked})}/> Echo</label>
