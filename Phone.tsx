@@ -1,4 +1,18 @@
-import {useEffect,useRef,useState} from 'react';import {sb,RTC_OPTS,setLowLatencyLocalDesc} from './rt';import type {RealtimeChannel} from '@supabase/supabase-js';import {useWakeLock} from './wake';import QRCode from 'qrcode';import {QrCode,Share2,Mic,MicOff,LogOut} from 'lucide-react';
+import {useEffect,useRef,useState} from 'react';import {sb,RTC_OPTS} from './rt';import type {RealtimeChannel} from '@supabase/supabase-js';import {useWakeLock} from './wake';import QRCode from 'qrcode';import {QrCode,Share2,Mic,MicOff,LogOut} from 'lucide-react';
+const CAPTURE_WORKLET=`
+class PcmOut extends AudioWorkletProcessor{
+ constructor(){super();this.b=new Int16Array(384);this.n=0}
+ process(inputs){
+  const ch=inputs[0]&&inputs[0][0];if(!ch)return true;
+  for(let i=0;i<ch.length;i++){
+   const s=Math.max(-1,Math.min(1,ch[i]));
+   this.b[this.n++]=s<0?s*32768:s*32767;
+   if(this.n===this.b.length){const out=this.b;this.b=new Int16Array(384);this.n=0;this.port.postMessage(out.buffer,[out.buffer])}
+  }
+  return true;
+ }
+}
+registerProcessor('pcm-out',PcmOut);`;
 export default function Phone(){
  useWakeLock(true);
  const q=new URLSearchParams(location.search);const [code,setCode]=useState(q.get('code')||'');const [name,setName]=useState(localStorage.getItem('ks-name')||'');
@@ -6,22 +20,22 @@ export default function Phone(){
  const joinUrl=`${location.origin}/phone?code=${code}`;
  useEffect(()=>{if(showQr&&code)QRCode.toDataURL(joinUrl,{width:320,margin:2}).then(setQr)},[showQr,joinUrl]);
  const share=async()=>{try{if(navigator.share)await navigator.share({title:'Join my karaoke room',url:joinUrl});else{await navigator.clipboard.writeText(joinUrl);setCopied(true);setTimeout(()=>setCopied(false),2000)}}catch{}};
- const R=useRef<{ch?:RealtimeChannel;pc?:RTCPeerConnection;ms?:MediaStream;ac?:AudioContext;an?:AnalyserNode;id?:string;ice?:RTCIceServer[];tm?:number}>({});
+ const R=useRef<{ch?:RealtimeChannel;pc?:RTCPeerConnection;dc?:RTCDataChannel;ms?:MediaStream;ac?:AudioContext;src?:MediaStreamAudioSourceNode;node?:AudioWorkletNode;an?:AnalyserNode;id?:string;ice?:RTCIceServer[];tm?:number}>({});
  const refreshMics=async()=>{try{setMics((await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput'))}catch{}};
  const audioConstraints=(r:boolean,id=micId):MediaTrackConstraints=>({deviceId:id?{exact:id}:undefined,echoCancellation:!r,noiseSuppression:!r,autoGainControl:false,channelCount:1,sampleRate:48000,latency:{ideal:0}} as MediaTrackConstraints);
  const applyMic=async(nextRaw:boolean,nextId:string)=>{setRaw(nextRaw);setMicId(nextId);const r=R.current;if(!r.ms)return;
   try{const ms=await navigator.mediaDevices.getUserMedia({audio:audioConstraints(nextRaw,nextId)});
    const track=ms.getAudioTracks()[0];track.enabled=!muted;
-   await r.pc?.getSenders().find(s=>s.track?.kind==='audio')?.replaceTrack(track);
-   r.ms.getTracks().forEach(t=>t.stop());r.ms=ms;
-   if(r.ac&&r.an)r.ac.createMediaStreamSource(ms).connect(r.an);
+   r.src?.disconnect();r.ms.getTracks().forEach(t=>t.stop());r.ms=ms;
+   if(r.ac){r.src=r.ac.createMediaStreamSource(ms);if(r.node)r.src.connect(r.node);if(r.an)r.src.connect(r.an)}
    refreshMics()}catch(e:any){setMsg(e.message||'Could not switch microphone')}};
- const negotiate=async()=>{const r=R.current;r.pc?.close();const pc=new RTCPeerConnection({iceServers:r.ice,...RTC_OPTS});r.pc=pc;
+ const negotiate=async()=>{const r=R.current;r.dc?.close();r.pc?.close();const pc=new RTCPeerConnection({iceServers:r.ice,...RTC_OPTS});r.pc=pc;
   const send=(data:any)=>r.ch!.send({type:'broadcast',event:'signal',payload:{from:r.id,to:'host',data}});
-  r.ms!.getTracks().forEach(t=>pc.addTrack(t,r.ms!));
+  const dc=pc.createDataChannel('mic',{ordered:false,maxRetransmits:0});dc.binaryType='arraybuffer';r.dc=dc;
+  dc.onopen=()=>{dc.send(JSON.stringify({rate:r.ac?.sampleRate||48000}))};
   pc.onicecandidate=e=>e.candidate&&send({ice:e.candidate});
   pc.onconnectionstatechange=()=>{if(pc.connectionState==='connected'){setSt('live');setMsg('')}if(pc.connectionState==='failed'){setMsg('Connection lost — retrying…');negotiate()}};
-  await setLowLatencyLocalDesc(pc,await pc.createOffer());send({sdp:pc.localDescription})};
+  await pc.setLocalDescription(await pc.createOffer());send({sdp:pc.localDescription})};
  const join=async()=>{setSt('connecting');setMsg('');localStorage.setItem('ks-name',name);const r=R.current;
   try{const [ice,ms,res]=await Promise.all([
     fetch('/api/ice').then(x=>x.json()),
@@ -31,7 +45,14 @@ export default function Phone(){
    r.ice=ice;r.ms=ms;const a=await res.json();
    if(!res.ok){r.ms.getTracks().forEach(t=>t.stop());r.ms=undefined;setSt('error');setMsg(a.error||'Could not join');return}
    refreshMics();
-   const ac=new AudioContext({latencyHint:'interactive'}),an=ac.createAnalyser(),b=new Float32Array(512);r.ac=ac;r.an=an;ac.createMediaStreamSource(r.ms).connect(an);
+   const ac=new AudioContext({latencyHint:0});ac.resume().catch(()=>{});
+   const u=URL.createObjectURL(new Blob([CAPTURE_WORKLET],{type:'application/javascript'}));
+   await ac.audioWorklet.addModule(u).finally(()=>URL.revokeObjectURL(u));
+   const node=new AudioWorkletNode(ac,'pcm-out'),sil=ac.createGain();sil.gain.value=0;
+   node.port.onmessage=e=>{const dc=R.current.dc;if(dc?.readyState==='open'&&dc.bufferedAmount<16384)dc.send(e.data)};
+   const src=ac.createMediaStreamSource(r.ms),an=ac.createAnalyser(),b=new Float32Array(512);
+   src.connect(node).connect(sil).connect(ac.destination);src.connect(an);
+   r.ac=ac;r.src=src;r.node=node;r.an=an;
    r.tm=window.setInterval(()=>{an.getFloatTimeDomainData(b);let s=0;for(const x of b)s+=x*x;setLvl(Math.min(1,Math.sqrt(s/512)*4))},60);
    r.id=a.deviceId;sessionStorage.setItem('ks-dev',a.deviceId);
    const ch=sb.channel('room:'+a.channel,{config:{presence:{key:a.deviceId}}});r.ch=ch;
@@ -41,7 +62,7 @@ export default function Phone(){
     .on('broadcast',{event:'kick'},({payload}:any)=>{if(payload.to===a.deviceId){leave();setMsg('Removed by host')}})
     .subscribe(s=>{if(s==='SUBSCRIBED')ch.track({name:a.name});if(s==='CHANNEL_ERROR'||s==='TIMED_OUT')setMsg('Reconnecting…')});
   }catch(e:any){setSt('error');setMsg(e.name==='NotAllowedError'?'Microphone permission denied. Allow it in browser settings and retry.':e.name==='NotFoundError'?'No microphone found.':e.message)}};
- const leave=()=>{const r=R.current;if(r.ch)sb.removeChannel(r.ch);r.ch=undefined;clearInterval(r.tm);r.pc?.close();r.pc=undefined;r.ms?.getTracks().forEach(t=>t.stop());r.ms=undefined;r.ac?.close().catch(()=>{});r.ac=undefined;r.an=undefined;sessionStorage.removeItem('ks-dev');setRec(false);setSt('idle')};
+ const leave=()=>{const r=R.current;if(r.ch)sb.removeChannel(r.ch);r.ch=undefined;clearInterval(r.tm);r.dc?.close();r.dc=undefined;r.pc?.close();r.pc=undefined;r.src?.disconnect();r.src=undefined;r.node?.disconnect();r.node=undefined;r.ms?.getTracks().forEach(t=>t.stop());r.ms=undefined;r.ac?.close().catch(()=>{});r.ac=undefined;r.an=undefined;sessionStorage.removeItem('ks-dev');setRec(false);setSt('idle')};
  const mute=()=>{const m=!muted;R.current.ms?.getAudioTracks().forEach(t=>t.enabled=!m);setMuted(m)};
  useEffect(()=>{const h=(e:BeforeUnloadEvent)=>{if(R.current.ch)e.preventDefault()};addEventListener('beforeunload',h);return()=>removeEventListener('beforeunload',h)},[]);
  return <div className="min-h-[100dvh] px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col gap-4 max-w-md mx-auto">

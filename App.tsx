@@ -55,6 +55,7 @@ export default function App({user}:{user:User}){
   .on('broadcast',{event:'signal'},async({payload}:any)=>{const {from,to,data}=payload;if(to!=='host')return;let pc=pcs.current.get(from);
     if(data.sdp){pc?.close();pc=new RTCPeerConnection({iceServers:ice.current,...RTC_OPTS});pcs.current.set(from,pc);const p=pc;
      p.onicecandidate=e=>e.candidate&&send(from,{ice:e.candidate});
+     p.ondatachannel=e=>{e.channel.binaryType='arraybuffer';mixer().resume();const d=devsR.current.find(x=>x.id===from);mixer().addDataChannel(from,e.channel,d?.fx??presetFx())};
      p.ontrack=e=>{tuneReceiverLatency(e.receiver);mixer().resume();const d=devsR.current.find(x=>x.id===from);mixer().add(from,new MediaStream([e.track]),d?.fx??presetFx(),true)};
      p.onconnectionstatechange=()=>{if(p.connectionState==='failed')setErr('A phone’s connection failed; it will retry when it reconnects.')};
      await p.setRemoteDescription(data.sdp);for(const c of pend.get(from)||[])p.addIceCandidate(c).catch(()=>{});pend.delete(from);
