@@ -38,10 +38,10 @@ class Channel{
  destroy(){try{this.src.disconnect();this.out.disconnect();this.dl.disconnect();this.fbG.disconnect();this.conv.disconnect()}catch{}
   if(this.el){this.el.srcObject=null}this.stream.getTracks().forEach(t=>t.stop())}}
 export class Mixer{
- ctx=new AudioContext({latencyHint:'interactive'});master=this.ctx.createGain();monitor=this.ctx.createGain();ch=new Map<string,Channel>();mAn=this.ctx.createAnalyser();
- constructor(){this.master.connect(this.monitor).connect(this.ctx.destination);this.master.connect(this.mAn)}
+ ctx=new AudioContext({latencyHint:'interactive'});master=this.ctx.createGain();monitor=this.ctx.createGain();ch=new Map<string,Channel>();mAn=this.ctx.createAnalyser();bus=this.ctx.createGain();rec=this.ctx.createMediaStreamDestination();
+ constructor(){this.bus.connect(this.master);this.bus.connect(this.rec);this.master.connect(this.monitor).connect(this.ctx.destination);this.master.connect(this.mAn)}
  resume(){if(this.ctx.state!=='running')return this.ctx.resume()}
- add(id:string,s:MediaStream,fx:FX,remote:boolean){this.remove(id);const c=new Channel(this.ctx,this.master,s,remote);c.apply(fx);this.ch.set(id,c)}
+ add(id:string,s:MediaStream,fx:FX,remote:boolean){this.remove(id);const c=new Channel(this.ctx,this.bus,s,remote);c.apply(fx);this.ch.set(id,c)}
  remove(id:string){this.ch.get(id)?.destroy();this.ch.delete(id)}
  setFx(id:string,f:FX){try{this.ch.get(id)?.apply(f)}catch(e){console.warn('effect failed, bypassing',e)}}
  level(id:string){return this.ch.get(id)?.level()??0}

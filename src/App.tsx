@@ -1,5 +1,5 @@
 import {API} from './config';
-import {useCallback,useEffect,useRef,useState} from 'react';import {sb} from './rt';import type {RealtimeChannel} from '@supabase/supabase-js';import QRCode from 'qrcode';
+import {useCallback,useEffect,useRef,useState} from 'react';import {sb} from './rt';import Recordings from './Recordings';import type {User} from '@supabase/supabase-js';import type {RealtimeChannel} from '@supabase/supabase-js';import QRCode from 'qrcode';
 import {Mic,MicOff,Plus,Trash2,SkipForward,ArrowUp,ArrowDown,Search,Smartphone,ChevronDown,X,Headphones} from 'lucide-react';
 import {Mixer,DEF,PRESETS,FX,MAX_FB} from './audio';
 type Song={id:string;title:string;thumb:string;channel:string};
@@ -8,7 +8,7 @@ const S=({l,v,min=0,max=1,step=.01,on}:{l:string;v:number;min?:number;max?:numbe
  <label className="block text-xs text-zinc-400">{l}<input type="range" className="w-full accent-fuchsia-500" min={min} max={max} step={step} value={v} onChange={e=>on(+e.target.value)}/></label>;
 const Meter=({get}:{get:()=>number})=>{const [v,setV]=useState(0);useEffect(()=>{const i=setInterval(()=>setV(get()),60);return()=>clearInterval(i)},[get]);
  return <div className="h-2 bg-zinc-800 rounded overflow-hidden"><div className="h-full bg-emerald-500" style={{width:v*100+'%'}}/></div>};
-export default function App(){
+export default function App({user}:{user:User}){
  const mx=useRef<Mixer>();const mixer=()=>mx.current??(mx.current=new Mixer());
  const so=useRef<RealtimeChannel>();const pcs=useRef(new Map<string,RTCPeerConnection>());const ice=useRef<RTCIceServer[]>([]);
  const [room,setRoom]=useState<{roomId:string;code:string;token:string;channel:string}>();const [qr,setQr]=useState('');const [err,setErr]=useState('');
@@ -24,7 +24,11 @@ export default function App(){
   if(w.YT?.Player)init();else{w.onYouTubeIframeAPIReady=init;const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';document.head.appendChild(s)}},[]);
  const next=useCallback(()=>setSt(s=>({current:s.queue[0]??null,queue:s.queue.slice(1)})),[]);
  useEffect(()=>{if(!yt?.loadVideoById)return;st.current?yt.loadVideoById(st.current.id):yt.stopVideo?.();},[st.current?.id,yt]);
- const loaded=useRef(false);useEffect(()=>{if(room&&loaded.current)fetch(API+'/api/state',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({roomId:room.roomId,token:room.token,state:st})}).catch(()=>{})},[st,room]);
+ const loaded=useRef(false),stR=useRef(st),recOn=useRef(false);stR.current=st;
+ const saveState=()=>room&&loaded.current&&fetch(API+'/api/state',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({roomId:room.roomId,token:room.token,state:stR.current})}).catch(()=>{});
+ useEffect(()=>{saveState()},[st,room]);
+ useEffect(()=>{const i=setInterval(saveState,5*60e3);return()=>clearInterval(i)},[room]); // keep-alive: extends room expiry while the host page is open
+ const announceRec=(on:boolean)=>{recOn.current=on;so.current?.send({type:'broadcast',event:'rec',payload:{on}})};
  const add=(s:Song)=>setSt(x=>x.current?{...x,queue:[...x.queue,s]}:{current:s,queue:x.queue});
  const move=(i:number,d:number)=>setSt(x=>{const q=[...x.queue],j=i+d;if(j<0||j>=q.length)return x;[q[i],q[j]]=[q[j],q[i]];return{...x,queue:q}});
  // --- search
@@ -41,7 +45,7 @@ export default function App(){
   r={...r,channel:a.channel};setRoom(r);setSt(a.state);loaded.current=true;
   const send=(to:string,data:any)=>ch!.send({type:'broadcast',event:'signal',payload:{from:'host',to,data}});const pend=new Map<string,any[]>();
   ch=sb.channel('room:'+r.channel,{config:{presence:{key:'host'}}});so.current=ch;
-  ch.on('presence',{event:'join'},({key,newPresences}:any)=>{if(key==='host')return;const name=newPresences[0]?.name||'Guest';
+  ch.on('presence',{event:'join'},({key,newPresences}:any)=>{if(key==='host')return;const name=newPresences[0]?.name||'Guest';if(recOn.current)setTimeout(()=>announceRec(true),800);
     setDevs(d=>d.some(x=>x.id===key)?d.map(x=>x.id===key?{...x,online:true}:x):[...d,{id:key,name,online:true,fx:{...DEF}}])})
   .on('presence',{event:'leave'},({key}:any)=>{if(key==='host')return;dropPc(key);setDevs(d=>d.map(x=>x.id===key?{...x,online:false}:x))})
   .on('broadcast',{event:'signal'},async({payload}:any)=>{const {from,to,data}=payload;if(to!=='host')return;let pc=pcs.current.get(from);
@@ -70,7 +74,7 @@ export default function App(){
  return <div className="max-w-7xl mx-auto p-4 space-y-4">
   <header className="flex items-center justify-between"><h1 className="text-2xl font-bold text-fuchsia-400">🎤 Karaoke Studio</h1>
    <div className="text-sm text-zinc-400 flex gap-3 items-center">Room <b className="text-white">{room?.code}</b><span>{online} phone{online!==1&&'s'}</span>
-    <button onClick={()=>setShowQr(!showQr)} className="px-3 py-1.5 rounded bg-fuchsia-600 text-white flex gap-1 items-center"><Smartphone size={16}/>Connect phone</button></div></header>
+    <button onClick={()=>sb.auth.signOut().then(()=>location.reload())} className="px-2 py-1.5 rounded bg-zinc-800 text-xs" title={user.email||""}>Sign out</button><button onClick={()=>setShowQr(!showQr)} className="px-3 py-1.5 rounded bg-fuchsia-600 text-white flex gap-1 items-center"><Smartphone size={16}/>Connect phone</button></div></header>
   {err&&<div className="bg-red-950 border border-red-800 p-2 rounded text-sm flex justify-between">{err}<button onClick={()=>setErr('')}><X size={16}/></button></div>}
   {showQr&&<div className="bg-zinc-900 p-4 rounded flex gap-4 items-center flex-wrap">{qr&&<img src={qr} className="rounded bg-white" width={160}/>}
    <div className="text-sm space-y-1"><div>Scan with each phone, or open <code className="text-fuchsia-300">{joinUrl}</code></div><div>Code: <b className="text-xl">{room?.code}</b> (expires in 12h)</div>
@@ -116,4 +120,5 @@ export default function App(){
      <S l={`Delay ${d.fx.delay}ms`} v={d.fx.delay} min={30} max={1200} step={10} on={v=>setFx(d.id,{delay:v})}/><S l="Feedback" v={d.fx.fb} max={MAX_FB} on={v=>setFx(d.id,{fb:v})}/><S l="Echo wet" v={d.fx.echoWet} on={v=>setFx(d.id,{echoWet:v})}/><div/>
      <label className="col-span-2 text-xs"><input type="checkbox" checked={d.fx.revOn} onChange={e=>setFx(d.id,{revOn:e.target.checked})}/> Reverb</label>
      <S l="Reverb wet" v={d.fx.revWet} on={v=>setFx(d.id,{revWet:v})}/><S l={`Decay ${d.fx.revDecay}s`} v={d.fx.revDecay} min={.3} max={5} step={.1} on={v=>setFx(d.id,{revDecay:v})}/>
-     <S l="Bass" v={d.fx.bass} min={-12} max={12} step={1} on={v=>setFx(d.id,{bass:v})}/><S l="Mid" v={d.fx.mid} min={-12} max={12} step={1} on={v=>setFx(d.id,{mid:v})}/><S l="Treble" v={d.fx.treble} min={-12} max={12} step={1} on={v=>setFx(d.id,{treble:v})}/></div>}</div>)}</div></section></div>}
+     <S l="Bass" v={d.fx.bass} min={-12} max={12} step={1} on={v=>setFx(d.id,{bass:v})}/><S l="Mid" v={d.fx.mid} min={-12} max={12} step={1} on={v=>setFx(d.id,{mid:v})}/><S l="Treble" v={d.fx.treble} min={-12} max={12} step={1} on={v=>setFx(d.id,{treble:v})}/></div>}</div>)}</div></section>
+  <Recordings mixer={mixer} uid={user.id} onRec={announceRec} onErr={setErr}/></div>}

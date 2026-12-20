@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';import {sb} from './rt';import type {RealtimeChannel} from '@supabase/supabase-js';import {Mic,MicOff,LogOut} from 'lucide-react';
 export default function Phone(){
  const q=new URLSearchParams(location.search);const [code,setCode]=useState(q.get('code')||'');const [name,setName]=useState(localStorage.getItem('ks-name')||'');
- const [st,setSt]=useState<'idle'|'connecting'|'live'|'error'>('idle');const [msg,setMsg]=useState('');const [muted,setMuted]=useState(false);const [lvl,setLvl]=useState(0);
+ const [st,setSt]=useState<'idle'|'connecting'|'live'|'error'>('idle');const [msg,setMsg]=useState('');const [muted,setMuted]=useState(false);const [lvl,setLvl]=useState(0);const [rec,setRec]=useState(false);
  const R=useRef<{ch?:RealtimeChannel;pc?:RTCPeerConnection;ms?:MediaStream;id?:string;ice?:RTCIceServer[];tm?:number}>({});
  const negotiate=async()=>{const r=R.current;r.pc?.close();const pc=new RTCPeerConnection({iceServers:r.ice});r.pc=pc;
   const send=(data:any)=>r.ch!.send({type:'broadcast',event:'signal',payload:{from:r.id,to:'host',data}});
@@ -20,10 +20,11 @@ export default function Phone(){
    const ch=sb.channel('room:'+a.channel,{config:{presence:{key:a.deviceId}}});r.ch=ch;
    ch.on('presence',{event:'join'},({key}:any)=>{if(key==='host')negotiate()}) // (re)offer whenever the host appears
     .on('broadcast',{event:'signal'},async({payload}:any)=>{if(payload.to!==a.deviceId)return;const pc=r.pc,d=payload.data;if(!pc)return;if(d.sdp)await pc.setRemoteDescription(d.sdp);if(d.ice)await pc.addIceCandidate(d.ice).catch(()=>{})})
+    .on('broadcast',{event:'rec'},({payload}:any)=>setRec(!!payload.on))
     .on('broadcast',{event:'kick'},({payload}:any)=>{if(payload.to===a.deviceId){leave();setMsg('Removed by host')}})
     .subscribe(s=>{if(s==='SUBSCRIBED')ch.track({name:a.name});if(s==='CHANNEL_ERROR'||s==='TIMED_OUT')setMsg('Reconnecting…')});
   }catch(e:any){setSt('error');setMsg(e.name==='NotAllowedError'?'Microphone permission denied. Allow it in browser settings and retry.':e.name==='NotFoundError'?'No microphone found.':e.message)}};
- const leave=()=>{const r=R.current;if(r.ch)sb.removeChannel(r.ch);r.ch=undefined;clearInterval(r.tm);r.pc?.close();r.ms?.getTracks().forEach(t=>t.stop());sessionStorage.removeItem('ks-dev');setSt('idle')};
+ const leave=()=>{const r=R.current;if(r.ch)sb.removeChannel(r.ch);r.ch=undefined;clearInterval(r.tm);r.pc?.close();r.ms?.getTracks().forEach(t=>t.stop());sessionStorage.removeItem('ks-dev');setRec(false);setSt('idle')};
  const mute=()=>{const m=!muted;R.current.ms?.getAudioTracks().forEach(t=>t.enabled=!m);setMuted(m)};
  useEffect(()=>{const h=(e:BeforeUnloadEvent)=>{if(R.current.ch)e.preventDefault()};addEventListener('beforeunload',h);return()=>removeEventListener('beforeunload',h)},[]);
  return <div className="min-h-screen p-5 flex flex-col gap-4 max-w-md mx-auto">
@@ -38,4 +39,5 @@ export default function Phone(){
    <button onClick={mute} className={'flex-1 min-h-48 rounded-2xl text-2xl font-bold flex flex-col items-center justify-center gap-3 '+(muted?'bg-red-700':'bg-emerald-700')}>
     {muted?<MicOff size={64}/>:<Mic size={64}/>}{muted?'MUTED — tap to unmute':'LIVE — tap to mute'}</button>
    <button onClick={leave} className="p-3 rounded bg-zinc-800 flex gap-2 justify-center"><LogOut size={18}/>Disconnect</button></>}
+  {rec&&<div className="bg-red-900 p-2 rounded text-sm">● The host is recording this session, including your voice.</div>}
   {msg&&<p className="text-amber-400 text-sm">{msg}</p>}</div>}
