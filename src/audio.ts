@@ -14,12 +14,36 @@ const irCache=new Map<string,AudioBuffer>();
 function impulse(ctx:AudioContext,sec:number){const k=sec.toFixed(1);let b=irCache.get(k);if(b)return b;
  const n=Math.floor(ctx.sampleRate*sec);b=ctx.createBuffer(2,n,ctx.sampleRate);
  for(let c=0;c<2;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,3)}irCache.set(k,b);return b}
+const PLAYER_WORKLET=`
+class PcmIn extends AudioWorkletProcessor{
+ constructor(){super();this.b=new Float32Array(16384);this.w=0;this.r=0;this.inRate=sampleRate;this.on=false;
+  this.port.onmessage=e=>{
+   if(e.data&&e.data.rate){this.inRate=e.data.rate;return}
+   const s=new Int16Array(e.data),len=this.b.length;
+   for(let i=0;i<s.length;i++){this.b[this.w]=s[i]/32768;this.w=(this.w+1)%len}
+   const avail=(this.w-this.r+len)%len,max=Math.round(this.inRate*.08),tgt=Math.round(this.inRate*.012);
+   if(avail>max)this.r=(this.w-tgt+len)%len;
+  }}
+ process(_,outputs){
+  const chs=outputs[0],out=chs[0],len=this.b.length,step=this.inRate/sampleRate,tgt=Math.round(this.inRate*.012);
+  let avail=(this.w-this.r+len)%len;
+  if(!this.on){if(avail<tgt)return true;this.on=true}
+  for(let i=0;i<out.length;i++){
+   avail=(this.w-this.r+len)%len;
+   if(avail<2){this.on=false;for(;i<out.length;i++)out[i]=0;break}
+   const idx=Math.floor(this.r),f=this.r-idx,a=this.b[idx%len],b=this.b[(idx+1)%len];
+   out[i]=a+(b-a)*f;this.r=(this.r+step)%len;
+  }
+  for(let c=1;c<chs.length;c++)chs[c].set(out);
+  return true;
+ }
+}
+registerProcessor('pcm-in',PcmIn);`;
+
 class Channel{
- src;inG;lo;mid;hi;dry;dl;fbG;eWet;conv;rWet;out;an;buf:Float32Array<ArrayBuffer>;el:HTMLAudioElement|null=null;decay=0;
- constructor(public ctx:AudioContext,dest:AudioNode,public stream:MediaStream,remote:boolean){
-  // Chromium only delivers remote WebRTC audio into Web Audio if the stream is also attached to a (muted) media element.
-  if(remote){this.el=new Audio();this.el.srcObject=stream;this.el.muted=true;this.el.play().catch(()=>{})}
-  const c=ctx;this.src=c.createMediaStreamSource(stream);this.inG=c.createGain();
+ src:AudioNode;inG;lo;mid;hi;dry;dl;fbG;eWet;conv;rWet;out;an;buf:Float32Array<ArrayBuffer>;decay=0;cleanup:()=>void;
+ constructor(public ctx:AudioContext,dest:AudioNode,src:AudioNode,cleanup:()=>void){
+  this.src=src;this.cleanup=cleanup;const c=ctx;this.inG=c.createGain();
   this.lo=c.createBiquadFilter();this.lo.type='lowshelf';this.lo.frequency.value=200;
   this.mid=c.createBiquadFilter();this.mid.type='peaking';this.mid.frequency.value=1500;this.mid.Q.value=.8;
   this.hi=c.createBiquadFilter();this.hi.type='highshelf';this.hi.frequency.value=4000;
@@ -36,15 +60,36 @@ class Channel{
   if(f.revOn&&this.decay!==f.revDecay){this.decay=f.revDecay;this.conv.buffer=impulse(this.ctx,f.revDecay)}}
  level(){this.an.getFloatTimeDomainData(this.buf);let s=0;for(const x of this.buf)s+=x*x;return Math.min(1,Math.sqrt(s/this.buf.length)*4)}
  destroy(){try{this.src.disconnect();this.out.disconnect();this.dl.disconnect();this.fbG.disconnect();this.conv.disconnect()}catch{}
-  if(this.el){this.el.srcObject=null}this.stream.getTracks().forEach(t=>t.stop())}}
+  this.cleanup()}}
 export class Mixer{
- ctx=new AudioContext({latencyHint:'interactive'});master=this.ctx.createGain();monitor=this.ctx.createGain();ch=new Map<string,Channel>();mAn=this.ctx.createAnalyser();bus=this.ctx.createGain();rec=this.ctx.createMediaStreamDestination();
- constructor(){this.bus.connect(this.master);this.bus.connect(this.rec);this.master.connect(this.monitor).connect(this.ctx.destination);this.master.connect(this.mAn)}
+ ctx=new AudioContext({latencyHint:0});master=this.ctx.createGain();monitor=this.ctx.createGain();ch=new Map<string,Channel>();mAn=this.ctx.createAnalyser();bus=this.ctx.createGain();micRec=this.ctx.createGain();rec=this.ctx.createMediaStreamDestination();
+ private wl?:Promise<void>;private tabSrc:MediaStreamAudioSourceNode|null=null;private tabMs:MediaStream|null=null;private monOn=true;private mMute=false;
+ constructor(){this.bus.connect(this.master);this.bus.connect(this.micRec).connect(this.rec);this.master.connect(this.monitor).connect(this.ctx.destination);this.master.connect(this.mAn)}
+ private syncRec(){const dup=!!this.tabSrc&&this.monOn&&!this.mMute;this.micRec.gain.setTargetAtTime(dup?0:1,this.ctx.currentTime,.02)}
+ setTabAudio(ms:MediaStream|null){try{this.tabSrc?.disconnect()}catch{}this.tabSrc=null;this.tabMs?.getTracks().forEach(t=>t.stop());this.tabMs=null;
+  if(ms&&ms.getAudioTracks().length){this.tabMs=ms;const a=ms.getAudioTracks()[0];a.onended=()=>this.setTabAudio(null);
+   this.tabSrc=this.ctx.createMediaStreamSource(new MediaStream([a]));this.tabSrc.connect(this.rec)}
+  this.syncRec()}
  resume(){if(this.ctx.state!=='running')return this.ctx.resume()}
- add(id:string,s:MediaStream,fx:FX,remote:boolean){this.remove(id);const c=new Channel(this.ctx,this.bus,s,remote);c.apply(fx);this.ch.set(id,c)}
+ private ensureWl(){if(!this.wl){const u=URL.createObjectURL(new Blob([PLAYER_WORKLET],{type:'application/javascript'}));this.wl=this.ctx.audioWorklet.addModule(u).finally(()=>URL.revokeObjectURL(u))}return this.wl}
+ add(id:string,s:MediaStream,fx:FX,remote:boolean){this.remove(id);
+  let el:HTMLAudioElement|null=null;
+  if(remote){el=new Audio();el.srcObject=s;el.muted=true;el.play().catch(()=>{})}
+  const c=new Channel(this.ctx,this.bus,this.ctx.createMediaStreamSource(s),()=>{if(el)el.srcObject=null;s.getTracks().forEach(t=>t.stop())});
+  c.apply(fx);this.ch.set(id,c)}
+ async addDataChannel(id:string,dc:RTCDataChannel,fx:FX){
+  let rate=0;
+  dc.onmessage=e=>{if(typeof e.data==='string'){try{const j=JSON.parse(e.data);if(j.rate)rate=j.rate}catch{}}};
+  await this.ensureWl();this.remove(id);
+  const node=new AudioWorkletNode(this.ctx,'pcm-in',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[1]});
+  if(rate)node.port.postMessage({rate});
+  dc.onmessage=e=>{if(typeof e.data==='string'){try{const j=JSON.parse(e.data);if(j.rate)node.port.postMessage({rate:j.rate})}catch{}}
+   else if(e.data instanceof ArrayBuffer){node.port.postMessage(e.data,[e.data])}};
+  const c=new Channel(this.ctx,this.bus,node,()=>{dc.onmessage=null;try{dc.close()}catch{}});
+  c.apply(fx);this.ch.set(id,c)}
  remove(id:string){this.ch.get(id)?.destroy();this.ch.delete(id)}
  setFx(id:string,f:FX){try{this.ch.get(id)?.apply(f)}catch(e){console.warn('effect failed, bypassing',e)}}
  level(id:string){return this.ch.get(id)?.level()??0}
- setMaster(v:number,mute:boolean){this.master.gain.setTargetAtTime(mute?0:v,this.ctx.currentTime,.02)}
- setMonitoring(on:boolean){this.monitor.gain.setTargetAtTime(on?1:0,this.ctx.currentTime,.02)}
+ setMaster(v:number,mute:boolean){this.mMute=mute;this.master.gain.setTargetAtTime(mute?0:v,this.ctx.currentTime,.02);this.syncRec()}
+ setMonitoring(on:boolean){this.monOn=on;this.monitor.gain.setTargetAtTime(on?1:0,this.ctx.currentTime,.02);this.syncRec()}
  async setOutput(id:string){const c=this.ctx as any;if(!c.setSinkId)throw new Error('Output selection unsupported in this browser');await c.setSinkId(id)}}
