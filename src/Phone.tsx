@@ -1,14 +1,14 @@
 import {useEffect,useRef,useState} from 'react';import {sb,RTC_OPTS} from './rt';import type {RealtimeChannel} from '@supabase/supabase-js';import {useWakeLock} from './wake';import QRCode from 'qrcode';import {QrCode,Share2,Mic,MicOff,LogOut} from 'lucide-react';
 const CAPTURE_WORKLET=`
 class PcmOut extends AudioWorkletProcessor{
- constructor(){super();this.b=new Int16Array(384);this.n=0}
  process(inputs){
   const ch=inputs[0]&&inputs[0][0];if(!ch)return true;
+  const out=new Int16Array(ch.length);
   for(let i=0;i<ch.length;i++){
    const s=Math.max(-1,Math.min(1,ch[i]));
-   this.b[this.n++]=s<0?s*32768:s*32767;
-   if(this.n===this.b.length){const out=this.b;this.b=new Int16Array(384);this.n=0;this.port.postMessage(out.buffer,[out.buffer])}
+   out[i]=s<0?s*32768:s*32767;
   }
+  this.port.postMessage(out.buffer,[out.buffer]);
   return true;
  }
 }
@@ -22,7 +22,7 @@ export default function Phone(){
  const share=async()=>{try{if(navigator.share)await navigator.share({title:'Join my karaoke room',url:joinUrl});else{await navigator.clipboard.writeText(joinUrl);setCopied(true);setTimeout(()=>setCopied(false),2000)}}catch{}};
  const R=useRef<{ch?:RealtimeChannel;pc?:RTCPeerConnection;dc?:RTCDataChannel;ms?:MediaStream;ac?:AudioContext;src?:MediaStreamAudioSourceNode;node?:AudioWorkletNode;an?:AnalyserNode;id?:string;code?:string;ice?:RTCIceServer[];tm?:number}>({});
  const refreshMics=async()=>{try{setMics((await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput'))}catch{}};
- const audioConstraints=(id=micId):MediaTrackConstraints=>({deviceId:id?{exact:id}:undefined,echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1,sampleRate:48000,latency:{ideal:0}} as MediaTrackConstraints);
+ const audioConstraints=(id=micId):MediaTrackConstraints=>({deviceId:id?{exact:id}:undefined,echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1,sampleRate:48000,latency:0.01} as MediaTrackConstraints);
  const applyMic=async(nextId:string)=>{setMicId(nextId);const r=R.current;if(!r.ms)return;
   try{const ms=await navigator.mediaDevices.getUserMedia({audio:audioConstraints(nextId)});
    const track=ms.getAudioTracks()[0];track.enabled=!muted;
@@ -45,11 +45,11 @@ export default function Phone(){
    r.ice=ice;r.ms=ms;const a=await res.json();
    if(!res.ok){r.ms.getTracks().forEach(t=>t.stop());r.ms=undefined;setSt('error');setMsg(a.error||'Could not join');return}
    refreshMics();
-   const ac=new AudioContext({latencyHint:0});ac.resume().catch(()=>{});
+   const ac=new AudioContext({latencyHint:0.01});ac.resume().catch(()=>{});
    const u=URL.createObjectURL(new Blob([CAPTURE_WORKLET],{type:'application/javascript'}));
    await ac.audioWorklet.addModule(u).finally(()=>URL.revokeObjectURL(u));
    const node=new AudioWorkletNode(ac,'pcm-out'),sil=ac.createGain();sil.gain.value=0;
-   node.port.onmessage=e=>{const dc=R.current.dc;if(dc?.readyState==='open'&&dc.bufferedAmount<16384)dc.send(e.data)};
+   node.port.onmessage=e=>{const dc=R.current.dc;if(dc?.readyState==='open'&&dc.bufferedAmount<2048)dc.send(e.data)};
    const src=ac.createMediaStreamSource(r.ms),an=ac.createAnalyser(),b=new Float32Array(512);
    src.connect(node).connect(sil).connect(ac.destination);src.connect(an);
    r.ac=ac;r.src=src;r.node=node;r.an=an;

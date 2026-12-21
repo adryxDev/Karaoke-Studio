@@ -2,7 +2,7 @@ import {createClient} from '@supabase/supabase-js';
 // Anon key is public by design; the tables are locked by RLS, so this client can only use Realtime channels.
 export const sb=createClient(import.meta.env.VITE_SUPABASE_URL,import.meta.env.VITE_SUPABASE_ANON_KEY);
 
-export const RTC_OPTS:RTCConfiguration={bundlePolicy:'max-bundle',rtcpMuxPolicy:'require'};
+export const RTC_OPTS:RTCConfiguration={bundlePolicy:'max-bundle',rtcpMuxPolicy:'require',iceCandidatePoolSize:2};
 
 export function tuneOpusSdp(sdp:string):string{
  const m=sdp.match(/a=rtpmap:(\d+) opus\/48000/i);

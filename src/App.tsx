@@ -15,7 +15,7 @@ export default function App({user}:{user:User}){
  const [devs,setDevs]=useState<Dev[]>([]);const devsR=useRef<Dev[]>([]);devsR.current=devs;
  const [st,setSt]=useState<{current:Song|null;queue:Song[]}>({current:null,queue:[]});const [yt,setYt]=useState<any>();
  const [term,setTerm]=useState('');const [res,setRes]=useState<Song[]>([]);const [busy,setBusy]=useState(false);
- const [mic,setMic]=useState<MediaDeviceInfo[]>([]);const [micId,setMicId]=useState('');const [opt,setOpt]=useState({ec:true,ns:true,agc:false});
+ const [mic,setMic]=useState<MediaDeviceInfo[]>([]);const [micId,setMicId]=useState('');
  const [preset,setPreset]=useState(()=>localStorage.getItem('ks-preset')||'Clean Voice');const presetR=useRef(preset);presetR.current=preset;
  const presetFx=():FX=>({...DEF,...(PRESETS[presetR.current]||{})});
  const [tab,setTab]=useState<'queue'|'search'|'mixer'|'rec'>('queue');const show=(t:string)=>tab===t?'':'hidden lg:block';useWakeLock(true);
@@ -67,7 +67,7 @@ export default function App({user}:{user:User}){
  useEffect(()=>{if(showQr&&joinUrl)QRCode.toDataURL(joinUrl,{width:240}).then(setQr)},[showQr,joinUrl]);
  // --- local mic
  const refreshMics=async()=>setMic((await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput'));
- const startLocal=async(id=micId)=>{try{mixer().resume();const ms=await navigator.mediaDevices.getUserMedia({audio:{deviceId:id?{exact:id}:undefined,echoCancellation:opt.ec,noiseSuppression:opt.ns,autoGainControl:opt.agc}});
+ const startLocal=async(id=micId)=>{try{mixer().resume();const ms=await navigator.mediaDevices.getUserMedia({audio:{deviceId:id?{exact:id}:undefined,echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1,sampleRate:48000,latency:0.01} as MediaTrackConstraints});
   const fx=devsR.current.find(x=>x.id==='local')?.fx??presetFx();mixer().add('local',ms,fx,false);setDevs(d=>d.some(x=>x.id==='local')?d:[{id:'local',name:'Computer Mic',online:true,fx:presetFx(),local:true},...d]);refreshMics()}
   catch(e:any){setErr(e.name==='NotAllowedError'?'Microphone permission denied.':e.name==='NotFoundError'?'No microphone detected.':e.message)}};
  const stopLocal=()=>{mixer().remove('local');setDevs(d=>d.filter(x=>x.id!=='local'))};
@@ -106,7 +106,6 @@ export default function App({user}:{user:User}){
    <div className="flex flex-wrap gap-3 items-end text-xs">
     <select className="bg-zinc-800 p-1.5 rounded" value={micId} onFocus={refreshMics} onChange={e=>{setMicId(e.target.value);if(devs.some(d=>d.local))startLocal(e.target.value)}}><option value="">Default mic</option>{mic.map(m=><option key={m.deviceId} value={m.deviceId}>{m.label||'Microphone'}</option>)}</select>
     <select className="bg-zinc-800 p-1.5 rounded" value={preset} onChange={e=>applyPreset(e.target.value)} title="Voice preset for all microphones">{Object.keys(PRESETS).map(p=><option key={p}>{p}</option>)}</select>
-    {(['ec','ns','agc'] as const).map(k=><label key={k}><input type="checkbox" checked={opt[k]} onChange={e=>setOpt({...opt,[k]:e.target.checked})}/> {{ec:'Echo cancel',ns:'Noise supp.',agc:'Auto gain'}[k]}</label>)}
     {devs.some(d=>d.local)?<button onClick={stopLocal} className="px-2 py-1.5 rounded bg-zinc-700">Stop local mic</button>:<button onClick={()=>startLocal()} className="px-2 py-1.5 rounded bg-fuchsia-600">Start local mic</button>}</div></div>
    <div className="flex flex-wrap gap-4 items-center bg-zinc-800 rounded p-2 text-xs"><div className="w-48"><S l="Master volume" v={mm.v} max={1.5} on={v=>setMm({...mm,v})}/></div>
     <button onClick={()=>setMm({...mm,mute:!mm.mute})} className={'px-2 py-1 rounded '+(mm.mute?'bg-red-700':'bg-zinc-700')}>{mm.mute?'Master muted':'Master mute'}</button>
