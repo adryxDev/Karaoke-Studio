@@ -51,7 +51,7 @@ export default function App({user}:{user:User}){
   ch=sb.channel('room:'+r.channel,{config:{presence:{key:'host'}}});so.current=ch;
   ch.on('presence',{event:'join'},({key,newPresences}:any)=>{if(key==='host')return;const name=newPresences[0]?.name||'Guest';if(recOn.current)setTimeout(()=>announceRec(true),800);
     setDevs(d=>d.some(x=>x.id===key)?d.map(x=>x.id===key?{...x,online:true}:x):[...d,{id:key,name,online:true,fx:presetFx()}])})
-  .on('presence',{event:'leave'},({key}:any)=>{if(key==='host')return;dropPc(key);setDevs(d=>d.map(x=>x.id===key?{...x,online:false}:x))})
+  .on('presence',{event:'leave'},({key}:any)=>{if(key==='host')return;dropPc(key);setDevs(d=>d.filter(x=>x.id!==key));fetch(API+'/api/leave',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({roomId:r.roomId,token:r.token,deviceId:key})}).catch(()=>{})})
   .on('broadcast',{event:'signal'},async({payload}:any)=>{const {from,to,data}=payload;if(to!=='host')return;let pc=pcs.current.get(from);
     if(data.sdp){pc?.close();pc=new RTCPeerConnection({iceServers:ice.current,...RTC_OPTS});pcs.current.set(from,pc);const p=pc;
      p.onicecandidate=e=>e.candidate&&send(from,{ice:e.candidate});
@@ -73,7 +73,7 @@ export default function App({user}:{user:User}){
  const stopLocal=()=>{mixer().remove('local');setDevs(d=>d.filter(x=>x.id!=='local'))};
  useEffect(()=>{const f=()=>mx.current?.resume();addEventListener('click',f);return()=>removeEventListener('click',f)},[]);
  useEffect(()=>{mx.current?.setMaster(mm.v,mm.mute);mx.current?.setMonitoring(mm.mon)},[mm]);
- const kick=(id:string)=>{so.current?.send({type:'broadcast',event:'kick',payload:{to:id}});dropPc(id);setDevs(d=>d.filter(x=>x.id!==id))};
+ const kick=(id:string)=>{so.current?.send({type:'broadcast',event:'kick',payload:{to:id}});dropPc(id);setDevs(d=>d.filter(x=>x.id!==id));if(room)fetch(API+'/api/leave',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({roomId:room.roomId,token:room.token,deviceId:id})}).catch(()=>{})};
  const rename=(id:string,name:string)=>setDevs(d=>d.map(x=>x.id===id?{...x,name}:x));
  const online=devs.filter(d=>d.online&&!d.local).length;
  return <div className="max-w-7xl mx-auto p-3 sm:p-4 pb-28 lg:pb-4 space-y-3 sm:space-y-4">

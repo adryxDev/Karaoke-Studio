@@ -20,7 +20,7 @@ export default function Phone(){
  const joinUrl=`${location.origin}/phone?code=${code}`;
  useEffect(()=>{if(showQr&&code)QRCode.toDataURL(joinUrl,{width:320,margin:2}).then(setQr)},[showQr,joinUrl]);
  const share=async()=>{try{if(navigator.share)await navigator.share({title:'Join my karaoke room',url:joinUrl});else{await navigator.clipboard.writeText(joinUrl);setCopied(true);setTimeout(()=>setCopied(false),2000)}}catch{}};
- const R=useRef<{ch?:RealtimeChannel;pc?:RTCPeerConnection;dc?:RTCDataChannel;ms?:MediaStream;ac?:AudioContext;src?:MediaStreamAudioSourceNode;node?:AudioWorkletNode;an?:AnalyserNode;id?:string;ice?:RTCIceServer[];tm?:number}>({});
+ const R=useRef<{ch?:RealtimeChannel;pc?:RTCPeerConnection;dc?:RTCDataChannel;ms?:MediaStream;ac?:AudioContext;src?:MediaStreamAudioSourceNode;node?:AudioWorkletNode;an?:AnalyserNode;id?:string;code?:string;ice?:RTCIceServer[];tm?:number}>({});
  const refreshMics=async()=>{try{setMics((await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput'))}catch{}};
  const audioConstraints=(r:boolean,id=micId):MediaTrackConstraints=>({deviceId:id?{exact:id}:undefined,echoCancellation:!r,noiseSuppression:!r,autoGainControl:false,channelCount:1,sampleRate:48000,latency:{ideal:0}} as MediaTrackConstraints);
  const applyMic=async(nextRaw:boolean,nextId:string)=>{setRaw(nextRaw);setMicId(nextId);const r=R.current;if(!r.ms)return;
@@ -54,7 +54,7 @@ export default function Phone(){
    src.connect(node).connect(sil).connect(ac.destination);src.connect(an);
    r.ac=ac;r.src=src;r.node=node;r.an=an;
    r.tm=window.setInterval(()=>{an.getFloatTimeDomainData(b);let s=0;for(const x of b)s+=x*x;setLvl(Math.min(1,Math.sqrt(s/512)*4))},60);
-   r.id=a.deviceId;sessionStorage.setItem('ks-dev',a.deviceId);
+   r.id=a.deviceId;r.code=code;sessionStorage.setItem('ks-dev',a.deviceId);
    const ch=sb.channel('room:'+a.channel,{config:{presence:{key:a.deviceId}}});r.ch=ch;
    ch.on('presence',{event:'join'},({key}:any)=>{if(key==='host')negotiate()}) // (re)offer whenever the host appears
     .on('broadcast',{event:'signal'},async({payload}:any)=>{if(payload.to!==a.deviceId)return;const pc=r.pc,d=payload.data;if(!pc)return;if(d.sdp)await pc.setRemoteDescription(d.sdp);if(d.ice)await pc.addIceCandidate(d.ice).catch(()=>{})})
@@ -62,9 +62,11 @@ export default function Phone(){
     .on('broadcast',{event:'kick'},({payload}:any)=>{if(payload.to===a.deviceId){leave();setMsg('Removed by host')}})
     .subscribe(s=>{if(s==='SUBSCRIBED')ch.track({name:a.name});if(s==='CHANNEL_ERROR'||s==='TIMED_OUT')setMsg('Reconnecting…')});
   }catch(e:any){setSt('error');setMsg(e.name==='NotAllowedError'?'Microphone permission denied. Allow it in browser settings and retry.':e.name==='NotFoundError'?'No microphone found.':e.message)}};
- const leave=()=>{const r=R.current;if(r.ch)sb.removeChannel(r.ch);r.ch=undefined;clearInterval(r.tm);r.dc?.close();r.dc=undefined;r.pc?.close();r.pc=undefined;r.src?.disconnect();r.src=undefined;r.node?.disconnect();r.node=undefined;r.ms?.getTracks().forEach(t=>t.stop());r.ms=undefined;r.ac?.close().catch(()=>{});r.ac=undefined;r.an=undefined;sessionStorage.removeItem('ks-dev');setRec(false);setSt('idle')};
+ const leave=()=>{const r=R.current;const id=r.id,c=r.code;r.id=undefined;r.code=undefined;
+  if(id&&c)fetch('/api/leave',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:c,deviceId:id}),keepalive:true}).catch(()=>{});
+  if(r.ch)sb.removeChannel(r.ch);r.ch=undefined;clearInterval(r.tm);r.dc?.close();r.dc=undefined;r.pc?.close();r.pc=undefined;r.src?.disconnect();r.src=undefined;r.node?.disconnect();r.node=undefined;r.ms?.getTracks().forEach(t=>t.stop());r.ms=undefined;r.ac?.close().catch(()=>{});r.ac=undefined;r.an=undefined;sessionStorage.removeItem('ks-dev');setRec(false);setSt('idle')};
  const mute=()=>{const m=!muted;R.current.ms?.getAudioTracks().forEach(t=>t.enabled=!m);setMuted(m)};
- useEffect(()=>{const h=(e:BeforeUnloadEvent)=>{if(R.current.ch)e.preventDefault()};addEventListener('beforeunload',h);navigator.mediaDevices?.addEventListener?.('devicechange',refreshMics);return()=>{removeEventListener('beforeunload',h);navigator.mediaDevices?.removeEventListener?.('devicechange',refreshMics)}},[]);
+ useEffect(()=>{const h=(e:BeforeUnloadEvent)=>{if(R.current.ch)e.preventDefault()};const ph=()=>{const r=R.current;if(r.id&&r.code)navigator.sendBeacon('/api/leave',new Blob([JSON.stringify({code:r.code,deviceId:r.id})],{type:'application/json'}))};addEventListener('beforeunload',h);addEventListener('pagehide',ph);navigator.mediaDevices?.addEventListener?.('devicechange',refreshMics);return()=>{removeEventListener('beforeunload',h);removeEventListener('pagehide',ph);navigator.mediaDevices?.removeEventListener?.('devicechange',refreshMics)}},[]);
  return <div className="min-h-[100dvh] px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] flex flex-col gap-4 max-w-md mx-auto">
   <div className="flex items-center justify-between gap-2"><h1 className="text-xl font-bold text-fuchsia-400">Karaoke Studio · Mic</h1>
    {code&&<button onClick={()=>setShowQr(!showQr)} className="px-3 py-2 rounded bg-fuchsia-600 text-sm flex gap-1 items-center"><QrCode size={16}/>{showQr?'Hide QR':'Show QR'}</button>}</div>
