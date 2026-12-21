@@ -16,15 +16,15 @@ registerProcessor('pcm-out',PcmOut);`;
 export default function Phone(){
  useWakeLock(true);
  const q=new URLSearchParams(location.search);const [code,setCode]=useState(q.get('code')||'');const [name,setName]=useState(localStorage.getItem('ks-name')||'');
- const [st,setSt]=useState<'idle'|'connecting'|'live'|'error'>('idle');const [msg,setMsg]=useState('');const [muted,setMuted]=useState(false);const [raw,setRaw]=useState(true);const [mics,setMics]=useState<MediaDeviceInfo[]>([]);const [micId,setMicId]=useState('');const [lvl,setLvl]=useState(0);const [rec,setRec]=useState(false);const [showQr,setShowQr]=useState(false);const [qr,setQr]=useState('');const [copied,setCopied]=useState(false);
+ const [st,setSt]=useState<'idle'|'connecting'|'live'|'error'>('idle');const [msg,setMsg]=useState('');const [muted,setMuted]=useState(false);const [mics,setMics]=useState<MediaDeviceInfo[]>([]);const [micId,setMicId]=useState('');const [lvl,setLvl]=useState(0);const [rec,setRec]=useState(false);const [showQr,setShowQr]=useState(false);const [qr,setQr]=useState('');const [copied,setCopied]=useState(false);
  const joinUrl=`${location.origin}/phone?code=${code}`;
  useEffect(()=>{if(showQr&&code)QRCode.toDataURL(joinUrl,{width:320,margin:2}).then(setQr)},[showQr,joinUrl]);
  const share=async()=>{try{if(navigator.share)await navigator.share({title:'Join my karaoke room',url:joinUrl});else{await navigator.clipboard.writeText(joinUrl);setCopied(true);setTimeout(()=>setCopied(false),2000)}}catch{}};
  const R=useRef<{ch?:RealtimeChannel;pc?:RTCPeerConnection;dc?:RTCDataChannel;ms?:MediaStream;ac?:AudioContext;src?:MediaStreamAudioSourceNode;node?:AudioWorkletNode;an?:AnalyserNode;id?:string;code?:string;ice?:RTCIceServer[];tm?:number}>({});
  const refreshMics=async()=>{try{setMics((await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput'))}catch{}};
- const audioConstraints=(r:boolean,id=micId):MediaTrackConstraints=>({deviceId:id?{exact:id}:undefined,echoCancellation:!r,noiseSuppression:!r,autoGainControl:false,channelCount:1,sampleRate:48000,latency:{ideal:0}} as MediaTrackConstraints);
- const applyMic=async(nextRaw:boolean,nextId:string)=>{setRaw(nextRaw);setMicId(nextId);const r=R.current;if(!r.ms)return;
-  try{const ms=await navigator.mediaDevices.getUserMedia({audio:audioConstraints(nextRaw,nextId)});
+ const audioConstraints=(id=micId):MediaTrackConstraints=>({deviceId:id?{exact:id}:undefined,echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1,sampleRate:48000,latency:{ideal:0}} as MediaTrackConstraints);
+ const applyMic=async(nextId:string)=>{setMicId(nextId);const r=R.current;if(!r.ms)return;
+  try{const ms=await navigator.mediaDevices.getUserMedia({audio:audioConstraints(nextId)});
    const track=ms.getAudioTracks()[0];track.enabled=!muted;
    r.src?.disconnect();r.ms.getTracks().forEach(t=>t.stop());r.ms=ms;
    if(r.ac){r.src=r.ac.createMediaStreamSource(ms);if(r.node)r.src.connect(r.node);if(r.an)r.src.connect(r.an)}
@@ -39,7 +39,7 @@ export default function Phone(){
  const join=async()=>{setSt('connecting');setMsg('');localStorage.setItem('ks-name',name);const r=R.current;
   try{const [ice,ms,res]=await Promise.all([
     fetch('/api/ice').then(x=>x.json()),
-    navigator.mediaDevices.getUserMedia({audio:audioConstraints(raw)}),
+    navigator.mediaDevices.getUserMedia({audio:audioConstraints()}),
     fetch('/api/join',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code,name,deviceId:sessionStorage.getItem('ks-dev')})})
    ]);
    r.ice=ice;r.ms=ms;const a=await res.json();
@@ -77,15 +77,13 @@ export default function Phone(){
   {(st==='idle'||st==='error')?<>
    <input className="p-4 text-base rounded bg-zinc-800" placeholder="Room code" inputMode="numeric" value={code} onChange={e=>setCode(e.target.value)}/>
    <input className="p-4 text-base rounded bg-zinc-800" placeholder="Your name (optional)" value={name} onChange={e=>setName(e.target.value)}/>
-   <label className="text-xs text-zinc-300 flex items-center gap-2"><input type="checkbox" checked={raw} onChange={e=>applyMic(e.target.checked,micId)}/>Raw main mic — lowest delay &amp; stops call-mic switching (use headphones)</label>
    <button onClick={join} disabled={!code} className="p-4 rounded bg-fuchsia-600 font-semibold disabled:opacity-40">Allow mic &amp; join</button>
    <p className="text-xs text-zinc-400">Use headphones if the host plays monitoring through speakers near you.</p></>:<>
    <div className="text-sm">Room <b>{code}</b> · {st==='live'?<span className="text-emerald-400">● Connected — mic active</span>:<span className="text-amber-400">Connecting… (is the host page open?)</span>}</div>
    <div className="h-4 bg-zinc-800 rounded-full overflow-hidden"><div className="h-full bg-emerald-500" style={{width:lvl*100+'%'}}/></div>
-   <label className="text-xs text-zinc-300 flex items-center gap-2"><input type="checkbox" checked={raw} onChange={e=>applyMic(e.target.checked,micId)}/>Raw main mic (prevents top/call mic switching)</label>
    <button onClick={mute} className={'flex-1 min-h-[40dvh] rounded-3xl text-2xl font-bold flex flex-col items-center justify-center gap-3 '+(muted?'bg-red-700':'bg-emerald-700')}>
     {muted?<MicOff size={64}/>:<Mic size={64}/>}{muted?'MUTED — tap to unmute':'LIVE — tap to mute'}</button>
-   <select aria-label="Microphone" className="p-3 text-sm rounded bg-zinc-800" value={micId} onFocus={refreshMics} onClick={refreshMics} onChange={e=>applyMic(raw,e.target.value)}><option value="">Default mic</option>{mics.map((m,i)=><option key={m.deviceId} value={m.deviceId}>{m.label||`Microphone ${i+1}`}</option>)}</select>
+   <select aria-label="Microphone" className="p-3 text-sm rounded bg-zinc-800" value={micId} onFocus={refreshMics} onClick={refreshMics} onChange={e=>applyMic(e.target.value)}><option value="">Default mic</option>{mics.map((m,i)=><option key={m.deviceId} value={m.deviceId}>{m.label||`Microphone ${i+1}`}</option>)}</select>
    <button onClick={leave} className="p-3 rounded bg-zinc-800 flex gap-2 justify-center"><LogOut size={18}/>Disconnect</button></>}
   {rec&&<div className="bg-red-900 p-2 rounded text-sm">● The host is recording this session, including your voice.</div>}
   {msg&&<p className="text-amber-400 text-sm">{msg}</p>}</div>}

@@ -66,8 +66,10 @@ export class Mixer{
  private wl?:Promise<void>;private tabSrc:MediaStreamAudioSourceNode|null=null;private tabMs:MediaStream|null=null;private monOn=true;private mMute=false;
  constructor(){this.bus.connect(this.master);this.bus.connect(this.micRec).connect(this.rec);this.master.connect(this.monitor).connect(this.ctx.destination);this.master.connect(this.mAn)}
  private syncRec(){const dup=!!this.tabSrc&&this.monOn&&!this.mMute;this.micRec.gain.setTargetAtTime(dup?0:1,this.ctx.currentTime,.02)}
- setTabAudio(ms:MediaStream|null){try{this.tabSrc?.disconnect()}catch{}this.tabSrc=null;this.tabMs?.getTracks().forEach(t=>t.stop());this.tabMs=null;
-  if(ms&&ms.getAudioTracks().length){this.tabMs=ms;const a=ms.getAudioTracks()[0];a.onended=()=>this.setTabAudio(null);
+ setTabAudio(ms:MediaStream|null,onEnd?:()=>void){try{this.tabSrc?.disconnect()}catch{}this.tabSrc=null;this.tabMs?.getTracks().forEach(t=>{t.onended=null;t.stop()});this.tabMs=null;
+  if(ms&&ms.getAudioTracks().length){this.tabMs=ms;const a=ms.getAudioTracks()[0];
+   const end=()=>{this.setTabAudio(null);onEnd?.()};
+   ms.getTracks().forEach(t=>{t.onended=end});
    this.tabSrc=this.ctx.createMediaStreamSource(new MediaStream([a]));this.tabSrc.connect(this.rec)}
   this.syncRec()}
  resume(){if(this.ctx.state!=='running')return this.ctx.resume()}

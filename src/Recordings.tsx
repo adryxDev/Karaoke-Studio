@@ -13,15 +13,15 @@ export default function Recordings({mixer,uid,onRec,onErr}:{mixer:()=>Mixer;uid:
   if(up.error){onErr('Upload failed ('+up.error.message+'). Your recording was downloaded to this device instead.');dl(blob,'karaoke.'+ext);setBusy('');return}
   const ins=await sb.from('recordings').insert({id,user_id:uid,title:'Karaoke '+new Date().toLocaleString(),duration_s:dur,path,mime:blob.type});
   if(ins.error){await sb.storage.from('recordings').remove([path]);onErr(ins.error.message);dl(blob,'karaoke.'+ext)}setBusy('');load()};
+ const stop=()=>{if(mr.current?.state==='recording')mr.current.stop();setRec(false);onRec(false)};
  const start=async()=>{const m=mixer();await m.resume();let hasTab=false;
   if(navigator.mediaDevices?.getDisplayMedia){try{const ds=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true,preferCurrentTab:true,selfBrowserSurface:'include',systemAudio:'include'} as any);
-    if(ds.getAudioTracks().length){m.setTabAudio(ds);hasTab=true}else{ds.getTracks().forEach(t=>t.stop());onErr('No tab audio shared — recording microphones only.')}}catch{}}
+    if(ds.getAudioTracks().length){m.setTabAudio(ds,stop);hasTab=true}else{ds.getTracks().forEach(t=>t.stop());onErr('No tab audio shared — recording microphones only.')}}catch{}}
   if(m.ch.size===0&&!hasTab)return onErr('Start a microphone or share tab audio before recording.');
   const mime=['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(t=>MediaRecorder.isTypeSupported(t));
   const r=new MediaRecorder(m.rec.stream,mime?{mimeType:mime}:undefined);chunks.current=[];r.ondataavailable=e=>{if(e.data.size)chunks.current.push(e.data)};
   r.onstop=()=>{m.setTabAudio(null);save(new Blob(chunks.current,{type:r.mimeType}),Math.round((Date.now()-t0.current)/1000))};
   r.start(1000);mr.current=r;t0.current=Date.now();setSec(0);setRec(true);onRec(true)};
- const stop=()=>{mr.current?.stop();setRec(false);onRec(false)};
  const doPlay=async(r:Rec)=>{const {data,error}=await sb.storage.from('recordings').createSignedUrl(r.path,3600);if(error||!data)return onErr('Could not load recording');setPlay({id:r.id,u:data.signedUrl})};
  const mp3=async(r:Rec)=>{setBusy('Converting to MP3…');try{const {data,error}=await sb.storage.from('recordings').download(r.path);if(error||!data)throw error;dl(await toMp3(data),r.title.replace(/[^\w\- ]/g,'')+'.mp3')}catch(e:any){onErr('MP3 conversion failed: '+(e?.message||'unknown error'))}setBusy('')};
  const del=async(r:Rec)=>{if(!confirm('Delete this recording permanently?'))return;await sb.storage.from('recordings').remove([r.path]);await sb.from('recordings').delete().eq('id',r.id);if(play?.id===r.id)setPlay(undefined);load()};
